@@ -1,0 +1,85 @@
+package com.example.ibmirestapi.security;
+
+import com.example.ibmirestapi.config.SecurityProperties;
+import com.example.ibmirestapi.exception.ApiException;
+import com.example.ibmirestapi.exception.ErrorCode;
+import lombok.RequiredArgsConstructor;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.security.oauth2.jose.jws.SignatureAlgorithm;
+import org.springframework.security.oauth2.jwt.JwsHeader;
+import org.springframework.security.oauth2.jwt.JwtClaimsSet;
+import org.springframework.security.oauth2.jwt.JwtEncoder;
+import org.springframework.security.oauth2.jwt.JwtEncoderParameters;
+import org.springframework.stereotype.Service;
+
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Set;
+import java.util.UUID;
+
+@Service
+@RequiredArgsConstructor
+public class TokenService {
+
+    private final SecurityProperties securityProperties;
+    private final JwtEncoder jwtEncoder;
+    private final PasswordEncoder passwordEncoder;
+
+    public TokenResponse issue(String clientId, String clientSecret, String requestedScope) {
+        SecurityProperties.ClientDef client = securityProperties.getClients().stream()
+                .filter(c -> c.getId().equals(clientId))
+                .findFirst()
+                .orElseThrow(() -> new ApiException(ErrorCode.INVALID_CLIENT, "Unknown client"));
+
+        if (clientSecret == null || !matches(clientSecret, client.getSecret())) {
+            throw new ApiException(ErrorCode.INVALID_CLIENT, "Invalid client credentials");
+        }
+
+        Set<String> scopes = resolveScopes(client, requestedScope);
+        Instant now = Instant.now();
+        Duration ttl = securityProperties.getJwt().getTtl();
+
+        JwtClaimsSet claims = JwtClaimsSet.builder()
+                .issuer(securityProperties.getJwt().getIssuer())
+                .audience(List.of(securityProperties.getJwt().getAudience()))
+                .subject(clientId)
+                .issuedAt(now)
+                .expiresAt(now.plus(ttl))
+                .id(UUID.randomUUID().toString())
+                .claim("scope", String.join(" ", scopes))
+                .claim("servers", client.getServers())
+                .build();
+
+        JwsHeader header = JwsHeader.with(SignatureAlgorithm.RS256).build();
+        String token = jwtEncoder.encode(JwtEncoderParameters.from(header, claims)).getTokenValue();
+        return new TokenResponse(token, "Bearer", ttl.toSeconds(), String.join(" ", scopes));
+    }
+
+    private Set<String> resolveScopes(SecurityProperties.ClientDef client, String requested) {
+        if (requested == null || requested.isBlank()) {
+            return new LinkedHashSet<>(client.getScopes());
+        }
+        Set<String> result = new LinkedHashSet<>();
+        for (String scope : requested.trim().split("\\s+")) {
+            if (!client.getScopes().contains(scope)) {
+                throw new ApiException(ErrorCode.INVALID_SCOPE, "Client is not allowed scope: " + scope);
+            }
+            result.add(scope);
+        }
+        return result;
+    }
+
+    private boolean matches(String raw, String stored) {
+        if (stored == null) {
+            return false;
+        }
+        if (stored.startsWith("$2")) {
+            return passwordEncoder.matches(raw, stored);
+        }
+        return MessageDigest.isEqual(raw.getBytes(StandardCharsets.UTF_8), stored.getBytes(StandardCharsets.UTF_8));
+    }
+}

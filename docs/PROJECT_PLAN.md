@@ -1,0 +1,649 @@
+# IBM i REST API 项目设计方案
+
+> 状态：初稿（方向约定）
+> 更新日期：2026-12-13
+> 适用范围：访问 IBM i (AS/400) 并对外提供 REST API 的项目
+> 相关文档：`DEPLOYMENT.md`（部署）、`MCP.md`（MCP 与 AI 调用）、`GITHUB.md`（建仓与推送）
+
+---
+
+## 1. 背景与目标
+
+为其他系统和 AI 提供统一的 REST API，封装对 IBM i（Db2 for i、存储过程、可选程序调用）的访问。
+
+目标：
+
+1. 对外提供稳定、有文档、可鉴权的 HTTP/JSON 接口。
+2. 同一套 API 同时服务：普通程序调用、AI/Agent 调用。
+3. 技术栈在当前的 IBM i + Java 11 环境下可用，并且有清晰的升级路径。
+4. 不把 IBM i 的复杂度和安全风险直接暴露给调用方。
+
+非目标（当前阶段）：
+
+- 不追求在 IBM i 本机运行最新框架。
+- 不对外暴露任意 SQL 或任意 CL 命令。
+- MCP 已确认需要，但作为 REST API 之上的适配层实现，不在本服务内直接访问 IBM i。
+
+---
+
+## 2. 环境与约束
+
+| 项 | 现状 |
+|---|---|
+| IBM i 版本 | IBM i 7.5 |
+| Java（IBM i 本机） | 仅 Java 11（已确认未安装 Java 17） |
+| Java 17 可安装性 | 可装：`5770-JV1` Option 20，需 SF99955 第 5 级或更高 PTF，介质 B_GROUPx_05 |
+| Java 17 路径 | `/QOpenSys/QIBM/ProdData/JavaVM/jdk17/64bit` |
+| 数据库 | Db2 for i |
+| 开发机 | Windows（项目目录 `D:\AS400\ibmirestapi`） |
+| 部署位置 | IBM i（已确认） |
+| 鉴权 | JWT（已确认） |
+| MCP | 需要（已确认） |
+| IBM i 服务器 | US400CND、US400HKD 等（可扩展，见第 10 节） |
+| 测试环境 | US400CND |
+
+硬约束：
+
+- 服务若部署在 IBM i 上，当前只能使用 **Java 11**。
+- Spring Boot 3.x 要求 Java 17，因此在 Java 11 环境下 **必须使用 Spring Boot 2.7.x**。
+- 不能把 Spring Boot 3 编译成 Java 11/8 字节码运行（依赖本身是 Java 17 字节码）。
+
+---
+
+## 3. 总体架构
+
+```
+其他程序 ─────────────────┐
+AI（直接调 REST）──────────┼──> REST API（Spring Boot 2.7 / Java 11）
+AI（走 MCP）──> MCP 适配器 ─┘          │
+              （Node/Python）          │ JDBC (jt400, HikariCP)
+                                       ▼
+                            IBM i / Db2 for i（多服务器，见第 10 节）
+```
+
+原则：
+
+- **REST API 是唯一事实来源**，业务逻辑只在这里实现。
+- **MCP 只是协议适配层**：把工具调用转成对 REST 的调用，不直接连 IBM i，不重复业务逻辑。
+- AI 和普通程序走同一套接口和同一套鉴权体系，只是权限范围不同。
+
+---
+
+## 4. 技术选型
+
+| 层面 | 选择 | 理由 |
+|---|---|---|
+| 运行时 | Java 11（IBM i 本机） | 当前唯一可用版本 |
+| 框架 | Spring Boot **2.7.18** | 最后一个支持 Java 11 的版本 |
+| Web | spring-boot-starter-web | 标准 MVC |
+| 数据访问 | **MyBatis-Plus 3.5.x** | 避免 Hibernate 5→6 的升级痛点；Boot 3 只需换 starter |
+| 连接池 | HikariCP（starter 自带） | |
+| IBM i 驱动 | `net.sf.jt400:jt400` | IBM 维护，JDBC/程序调用/数据队列全覆盖 |
+| 安全 | Spring Security 5.7，使用 `SecurityFilterChain` 写法 | 与 Security 6 的写法兼容，便于升级 |
+| 文档 | springdoc-openapi-ui **1.8.0** | Boot 2 用 1.x；Boot 3 换 2.x |
+| 监控 | spring-boot-starter-actuator | |
+| 测试 | JUnit 5 + spring-boot-starter-test + spring-security-test | |
+
+JDBC URL 示例：
+
+```
+jdbc:as400://<主机>/<库名>;prompt=false;translate binary=true
+```
+
+---
+
+## 5. 项目结构约定
+
+```
+ibmirestapi/
+├── docs/
+│   ├── PROJECT_PLAN.md
+│   ├── DEPLOYMENT.md
+│   ├── MCP.md
+│   └── GITHUB.md
+├── api/                       # Spring Boot 后端（独立部署）
+│   ├── pom.xml
+│   └── src/
+│       ├── main/
+│       │   ├── java/com/example/ibmirestapi/
+│       │   │   ├── IbmirestapiApplication.java
+│       │   │   ├── config/          # Security、MyBatis-Plus、OpenAPI、连接池
+│       │   │   ├── web/             # Controller（薄层：校验 + 调 service）
+│       │   │   ├── service/         # 业务逻辑
+│       │   │   ├── mapper/          # MyBatis Mapper 接口
+│       │   │   ├── model/           # 实体 / DTO / 请求响应对象
+│       │   │   ├── exception/       # 统一异常与错误码
+│       │   │   └── security/        # 鉴权、审计
+│       │   └── resources/
+│       │       ├── application.yml
+│       │       ├── mapper/          # MyBatis XML
+│       │       └── db/              # SQL 脚本 / 存储过程调用说明
+│       └── test/
+├── mcp/                       # MCP 适配器（Node.js 22.17+）
+│   ├── package.json
+│   ├── src/
+│   └── test/
+└── web/                       # 可选：管理/测试控制台（以后再说）
+    ├── package.json
+    └── src/
+```
+
+约定：
+
+- 构造器注入，禁止字段注入。
+- Controller 不写业务逻辑、不 import `javax.servlet.*`。
+- 业务代码尽量不出现 `javax.*`，为 `jakarta.*` 迁移做准备。
+- 配置集中放 `application.yml`，敏感信息用环境变量。
+
+---
+
+## 6. API 设计约定
+
+1. **路径版本化**：`/api/v1/...`
+2. **资源命名**：名词复数，如 `/api/v1/orders`。
+3. **分页**：`page`（从 0 开始）、`size`、`sort`，返回统一分页结构。
+4. **统一响应**：
+   ```json
+   { "code": "OK", "message": "success", "data": {}, "traceId": "..." }
+   ```
+5. **统一错误码**：业务码 + HTTP 状态码，错误信息不暴露内部堆栈。
+6. **OpenAPI 必须保持完整**：`/v3/api-docs`、Swagger UI。AI 和代码生成都依赖它。
+7. **幂等性**：写操作支持幂等键（`Idempotency-Key`）。
+8. **时间与编码**：UTF-8，时间用 ISO-8601 带时区。
+
+起步 API 清单：
+
+| 分类 | 端点 | 说明 |
+|---|---|---|
+| 元数据 | `GET /api/v1/ibmi/system` | 系统名、版本、序列号 |
+| | `GET /api/v1/ibmi/libraries` | 库列表 |
+| | `GET /api/v1/ibmi/{lib}/tables` | 表列表 |
+| 数据 | `GET /api/v1/{lib}/{table}` | 分页查询 |
+| | `POST /api/v1/query` | 受控查询（仅 SELECT、参数绑定、限行数） |
+| 存储过程 | `POST /api/v1/procs/{schema}/{name}` | 调用并返回结果集 |
+| 程序调用 | `POST /api/v1/programs/{lib}/{pgm}` | 可选，白名单 |
+| 运维 | `GET /actuator/health` | 健康检查 |
+
+第一批实现顺序（建议）：
+
+1. `GET /actuator/health`、`GET /api/v1/ibmi/system`：验证到 IBM i 的连接。
+2. `GET /api/v1/ibmi/libraries`、`GET /api/v1/ibmi/{lib}/tables`：让调用方了解可用数据。
+3. `GET /api/v1/{lib}/{table}`：只读分页查询（白名单 + 参数绑定）。
+4. `POST /api/v1/procs/{schema}/{name}`：调用存储过程。
+5. 选一个真实业务场景（只读）打通全链路，如客户、物料或库存查询；写操作等鉴权和审计完善后再做。
+
+红线：
+
+- 不提供任意 SQL、任意 CL 命令、任意 IFS 写入接口。
+  - 含义：不是禁止执行 SQL，而是禁止执行“调用方传入的” SQL/CL/路径。SQL 由本项目代码（Mapper/Service）定义，调用方只提供值。
+- 表名、列名、程序名一律白名单校验（标识符无法参数绑定，白名单是唯一防线）。
+- 所有值参数用 `PreparedStatement` / MyBatis `#{}` 绑定，禁止 `${}` 拼接。
+- 即使是“通用查询”，也只接受结构化条件（白名单表/列/操作符 + 绑定值），不接受 SQL 字符串。
+
+---
+
+## 7. IBM i 访问约定
+
+- 使用 jt400 JDBC，配合 HikariCP 连接池。
+- 数据库账号按最小权限：查询用只读账号；写操作单独授权。
+- 对象名统一大写，使用库（schema）限定名。
+- MyBatis-Plus 分页使用 `PaginationInnerInterceptor(DbType.DB2)`，需在目标 IBM i 上实测。
+- 主键：优先使用表自身生成的键，避免应用层猜测。
+- 类型映射（`DECIMAL`、`TIMESTAMP`、`DATE`、`GRAPHIC/DBCLOB`）必要时写自定义 `TypeHandler`。
+- 程序调用（`ProgramCall`）仅在明确需求时启用，按程序白名单。
+
+---
+
+## 8. 安全与鉴权约定
+
+- 传输：全程 HTTPS，TLS 终止在反向代理或应用内。
+- 鉴权方式：**自建签发 JWT（OAuth2 client credentials）**。
+  - 令牌端点：`POST /api/v1/auth/token`
+    - 参数：`grant_type=client_credentials`、`client_id`、`client_secret`、可选 `scope`
+    - 响应：`access_token`、`token_type=Bearer`、`expires_in`、`scope`
+  - 调用方注册：`client_id` + 密码哈希（BCrypt）+ 允许的 scope + 启用状态，存表或配置。
+  - 签名算法：默认 **RS256**（私钥签发、公钥验证，便于以后多服务校验）；只有本服务验证时可接受 HS256。
+  - Claims：`iss`、`sub`（client_id）、`aud`（本 API）、`iat`、`exp`（30–60 分钟）、`jti`、`scope`。
+  - Scope：`ibmi.read`（查询/元数据）、`ibmi.write`（写操作/有副作用的存储过程）、`ibmi.admin`（管理、程序调用）。AI/MCP 默认只给 `ibmi.read`。
+  - 撤销：短有效期 + 禁用 client；确有需要再按 `jti` 做黑名单。
+  - 密钥：私钥放密钥管理/环境变量，公钥交给资源服务器，带 `kid` 便于轮换。
+  - 令牌端点要限流，并记录失败尝试。
+
+令牌请求/响应示例：
+
+```http
+POST /api/v1/auth/token
+Content-Type: application/x-www-form-urlencoded
+
+grant_type=client_credentials&client_id=order-system&client_secret=****&scope=ibmi.read
+```
+
+```json
+{ "access_token": "eyJ...", "token_type": "Bearer", "expires_in": 1800, "scope": "ibmi.read" }
+```
+
+调用方注册表示例：
+
+| CLIENT_ID | SECRET_HASH | ALLOWED_SCOPES | ENABLED |
+|---|---|---|---|
+| order-system | `$2a$...` | ibmi.read, ibmi.write | Y |
+| ai-agent | `$2a$...` | ibmi.read | Y |
+- 资源服务器校验：签名、`iss`、`aud`、`exp`、`scope`；接口用 `hasAuthority("SCOPE_ibmi.read")` 之类控制。
+- 权限分域：只读、写、管理三类 scope；AI 默认只读。
+- 审计：记录来源（程序/AI）、用户、接口、参数摘要、traceId。
+- 凭据不落代码：环境变量 / 密钥管理。
+- 管理端口（如 IWS 的 2001）只在内网开放。
+- 对 `query`、`program call` 这类高权限接口单独限流和二次授权。
+
+---
+
+## 9. 部署方案
+
+以下方案按推荐顺序排列；当前已确认部署在 IBM i，因此默认执行方案 B。
+
+### 方案 A（推荐，长期）：服务部署在 IBM i 之外
+- Linux/Windows/容器上运行 Java 17/21 + Spring Boot 3。
+- IBM i 只作为数据源（jt400 JDBC）。
+- 优点：升级、监控、CI/CD 正常；不受 IBM i JVM 版本限制。
+- 前提：网络连通、延迟可接受。
+
+### 方案 B（必须部署在 IBM i 时）：Spring Boot 可执行 JAR
+- JAR 放 IFS（如 `/home/app/app.jar`）。
+- 启动脚本设置 job 级 `JAVA_HOME`，不要改系统全局。
+- 通过 `SBMJOB` + 作业描述运行；用 Service Commander（`sc`）或 `ADDJOBSCDE` 管理启停。
+- 日志写 IFS 并轮转，`-Xmx` 限制内存。
+
+### 方案 C：WAR 部署到 IWS
+- 需 `5770-DG1`，管理界面 `http://<主机>:2001`。
+- 实例运行于 `QHTTPSVR` 子系统，随 HTTP 服务器启停。
+- 适合需要官方支持和集中管理的场景。
+
+已确认部署在 IBM i 上。默认采用 **方案 B（IFS 可执行 JAR）**；如需官方托管式部署和管理界面，再评估方案 C（IWS）。方案 A 保留为未来升级 Java 17/21 时的备选。
+
+详细步骤（目录、配置、启动脚本、作业、自启动、验证、升级回滚）见 `docs/DEPLOYMENT.md`。
+
+---
+
+## 10. 多服务器设计（US400CND / US400HKD 等）
+
+目标：同一套 API 访问多台 IBM i；通用能力共享，专属能力按服务器启用。
+
+### 10.1 API 约定
+
+- `serverId` 放在路径中：
+  - `GET /api/v1/servers`：列出服务器及能力
+  - `GET /api/v1/servers/{serverId}/ibmi/libraries`
+  - `GET /api/v1/servers/{serverId}/ibmi/{lib}/tables`
+  - `GET /api/v1/servers/{serverId}/{lib}/{table}?page=0`
+  - `GET /api/v1/servers/US400CND/orders`（专属模块）
+  - `GET /api/v1/servers/US400HKD/customers`
+- 不支持的模块返回 404 或 403，错误码 `MODULE_NOT_ENABLED_ON_SERVER`。
+- 不使用请求头（如 `X-IBM-i-Server`）做路由：文档和排错都不友好。
+
+### 10.2 服务器注册表
+
+```yaml
+ibmi:
+  servers:
+    US400CND:
+      host: 10.0.0.11
+      username: ${US400CND_USER}
+      password: ${US400CND_PASS}
+      default-library: ORDERLIB
+      capabilities: [core, orders]
+      pool-size: 5
+    US400HKD:
+      host: 10.0.0.12
+      username: ${US400HKD_USER}
+      password: ${US400HKD_PASS}
+      default-library: CUSTLIB
+      capabilities: [core, customers]
+      pool-size: 5
+```
+
+- 每个服务器一个 Hikari 连接池，启动时创建，禁止按请求建池。
+- 凭据放环境变量/密钥管理。
+- `capabilities` 决定该服务器能调用的模块。
+
+### 10.3 数据源路由
+
+- `AbstractRoutingDataSource` + ThreadLocal `ServerContext`。
+- 过滤器/拦截器解析 `{serverId}`：存在、启用、调用方有权限 → 写入上下文。
+- 必须在 `@Transactional` 开启前设置（事务开始后连接已绑定）。
+- MyBatis / MyBatis-Plus 不需要按服务器各写一套 Mapper。
+
+### 10.4 模块化
+
+```
+module/core/       通用：system info、libraries、tables、通用查询（所有服务器）
+module/orders/     订单（US400CND）
+module/customers/  客户（US400HKD）
+```
+
+- 自定义注解 `@RequiresCapability("orders")`，拦截器检查目标服务器是否启用。
+- 新增服务器只加配置；新增业务只加模块包。
+
+### 10.5 同模块 SQL 差异
+
+- 优先统一表结构。
+- 确有差异：模块内按服务器提供不同 Mapper XML，或收敛到统一存储过程。
+- 避免在业务代码里散落 `if (serverId.equals(...))`。
+
+### 10.6 鉴权与审计
+
+- JWT scope 决定“能做什么”；服务器 ACL 决定“能在哪台做”。
+- JWT 增加 `servers` claim，或服务端维护 client → server ACL 表。
+- `orders.read`、`customers.read` 等按服务器授权；AI 默认只读。
+- 审计日志必须包含 `serverId`。
+
+### 10.7 MCP 映射
+
+- 首选一个 MCP 适配器，工具带 `server` 参数：`query_table(server, lib, table)`、`get_orders(server)`。
+- 需要强隔离时，再按服务器拆多个 MCP Server。
+
+### 10.8 部署形态
+
+| 方案 | 优点 | 缺点 |
+|---|---|---|
+| A. 单实例 + 运行时路由（先做） | 一套代码/鉴权/文档；加服务器只加配置 | 故障域较大 |
+| B. 每服务器一个实例 + 共享 common 库 | 隔离强 | 部署和配置翻倍 |
+
+先做 A，某台服务器有隔离要求（不同网段、不同客户）时再拆。
+
+### 10.9 落地顺序
+
+1. 服务器注册表 + 每服务器连接池
+2. `ServerFilter` + 路由数据源
+3. 通用模块（libraries / tables / 通用查询）
+4. 能力注解 + 第一个专属模块（订单或客户）
+5. JWT 的 server ACL + 审计
+6. MCP 工具加 `server` 参数
+
+---
+
+## 11. 多项目集成与工作区结构
+
+原则：**ibmirestapi 是独立的纯后端服务**，其他项目（如测试项目 ibmiops，未来还会有更多消费方）各自独立，通过 HTTP + OpenAPI 集成，不共享代码和数据库。
+
+### 11.1 工作区结构
+
+```
+D:\AS400\
+├── ibmirestapi\          # API 平台（monorepo）
+│   ├── api\              # 后端服务，独立部署
+│   ├── mcp\              # MCP 适配器（Node.js）
+│   ├── web\              # 可选：管理/测试控制台
+│   └── docs\             # 设计文档
+├── ibmiops\              # 独立测试项目（替代 AAA/BBB/CCC 作为消费方）
+│   ├── ibmiops-backend\
+│   └── ibmiops-frontend\
+```
+
+- ibmirestapi 不包含业务前端；测试用 Swagger UI、curl、Postman 或自动化测试。
+- 每个消费项目自行决定是否前后端分离。
+- `api` 和 `web` 放在同一个仓库（monorepo），但**各自独立构建、独立部署**；web 只在确实需要“管理/测试控制台”时才做。
+- CI 按目录过滤（只构建有变更的子项目），互不影响。
+- ibmiops 与 `ibmirestapi` 平级，是独立的测试消费项目，用于验证 `api` 的实际调用。
+- ibmiops 技术栈：BFF 为 Spring Boot 2.7.18 / Java 11（与 API 一致）；前端为 Vue 3 + Vite + Element Plus。
+
+### 11.2 调用关系
+
+```
+ibmiops 前端 ──> ibmiops 后端 ──┐
+其他消费项目 ──> 各自后端 ───────┼──> ibmirestapi ──> IBM i
+```
+
+- 消费项目的**后端**调用 ibmirestapi，前端不直连。
+- ibmirestapi 是唯一持有 IBM i 凭据的服务。
+- 例外：若未来直接服务公网浏览器，必须使用 OIDC 短时效用户 token，并做用户级授权。
+
+### 11.3 凭据与权限边界
+
+| 角色 | 持有 | 不持有 |
+|---|---|---|
+| ibmirestapi | IBM i 主机、账号密码、库表权限 | — |
+| ibmiops / 其他消费项目 | 自己的 `client_id/secret`（只能换 JWT） | IBM i 账号、JDBC 直连 |
+| 各项目前端 | 自己后端的 session | IBM i 凭据、ibmirestapi 的 secret |
+| AI / MCP | 只读 JWT | IBM i 账号 |
+
+- 每个消费项目一个 client，独立 scope 和服务器 ACL。
+- 最终用户登录由各项目负责，ibmirestapi 不感知其登录体系。
+- 需要用户级审计时，由可信后端传递受信请求头或 claim（如 `X-End-User`），浏览器不能直接传。
+
+### 11.4 契约与版本
+
+- OpenAPI（`/v3/api-docs`）是对外契约。
+- 路径版本化 `/api/v1`；只做向后兼容的增加，废弃要有过渡期和 changelog。
+- 消费方需要 DTO/客户端时，从 OpenAPI 生成代码，不共享内部 jar。
+
+### 11.5 CORS
+
+| 调用方 | 需要 CORS 吗 |
+|---|---|
+| 消费项目后端（服务器到服务器） | 不需要 |
+| 消费项目前端直连 ibmirestapi | 需要（不推荐） |
+| Swagger UI（同源） | 不需要 |
+| 将来的管理控制台 | 需要 |
+
+### 11.6 消费方工程约定
+
+- 设置超时；只对幂等请求重试；必要时加熔断。
+- 按需缓存只读查询结果。
+- 不在消费项目（如 ibmiops）里复制 IBM i 业务逻辑，只调用 API。
+- 通过 OpenAPI 生成客户端，接口变更时编译期暴露问题。
+
+---
+
+## 12. MCP / AI 接入约定
+
+- MCP 已确认需要，但仍是协议适配层，不是业务核心。
+- 已实现：`mcp/`（Node.js + 官方 TypeScript SDK，stdio），工具转调 REST；配置、工具清单和 AI 调用方式见 `docs/MCP.md`。
+- 官方 MCP Java SDK 要求 Java 17，因此在 Java 11 服务中：
+  - 优先用 **Node.js 或 Python 写独立 MCP 适配器**，转调 REST API；
+  - 或手写轻量 JSON-RPC 客户端（MCP 本质是 JSON-RPC 2.0）。
+- 官方 IBM i MCP Server（`@ibm/ibmi-mcp-server`）是 Node.js，需 Node 22.17+，通过 IBM i 上的 Mapepire（端口 8076，`yum install mapepire-server`）执行 SQL。
+- MCP 工具与 REST 端点一一对应，不在 MCP 层直接访问数据库。工具命名示例：`get_system_info`、`list_tables`、`query_table`、`call_procedure`。
+- AI 客户端清单待确认（如 Claude Desktop、VS Code Copilot、OpenCode 等）。MCP 适配器可以部署在 IBM i 的 PASE（需要 Node.js 22.17+），也可以部署在外部机器。
+
+---
+
+## 13. 升级计划（Java 11 → 17，Boot 2.7 → 3.x）
+
+### 阶段 0：现在（Java 11 / Boot 2.7）
+- [ ] 建项目骨架：pom、目录结构、示例接口
+- [ ] 接入 jt400 + MyBatis-Plus
+- [ ] Security（SecurityFilterChain）、统一异常、OpenAPI、审计
+- [ ] 部署到 IBM i（IFS JAR 或 IWS）并跑通
+
+### 阶段 1：为升级做准备（持续）
+- [ ] 业务代码不引入 `javax.*`
+- [ ] Security 全部使用 `SecurityFilterChain` bean
+- [ ] Controller 保持薄层，依赖最小化
+- [ ] 测试覆盖核心接口
+- [ ] 第三方库只选同时有 javax/jakarta 版本、且持续维护的
+- [ ] 记录所有版本号与来源
+
+### 阶段 2：启用 Java 17（运维，一次性）
+- [ ] 申请权限与维护窗口
+- [ ] SF99955 打到第 5 级以上
+- [ ] 从介质/ESS 安装 `5770-JV1` Option 20
+- [ ] 安装最新 Java PTF 组
+- [ ] job 级测试 `JAVA_HOME=/QOpenSys/QIBM/ProdData/JavaVM/jdk17/64bit`
+- [ ] 验证无误后再考虑系统级设置
+- 注意：装 17 后默认 JVM 优先级会变化，可能影响机器上其他 Java 应用
+
+### 阶段 3：迁移到 Spring Boot 3.x
+- [ ] `javax.*` → `jakarta.*`（OpenRewrite `rewrite-spring` 批量处理）
+- [ ] Spring Security 5 → 6（移除 `WebSecurityConfigurerAdapter`、`antMatchers` 等）
+- [ ] springdoc 1.x → 2.x
+- [ ] MyBatis-Plus：`mybatis-plus-boot-starter` → `mybatis-plus-spring-boot3-starter`
+- [ ] Tomcat 9 → 10（Jakarta 容器）
+- [ ] 处理配置属性重命名（可用 `spring-boot-properties-migrator` 临时排查）
+- [ ] 回归测试全部通过后上线
+
+### 升级完成标准
+- [ ] Java 17 运行时
+- [ ] Spring Boot 3.x
+- [ ] 所有测试通过
+- [ ] OpenAPI 文档无回归
+- [ ] 启停脚本、部署文档同步更新
+
+---
+
+## 14. 主要风险
+
+| 风险 | 影响 | 对策 |
+|---|---|---|
+| Spring Boot 2.7 已停止免费支持 | 安全漏洞无免费修复 | 计划在 1 年内迁移；必要时购买商业支持 |
+| IBM i 无法装 Java 17 | 长期锁定 Boot 2.7 | 提前申请安装；或改用外置部署 |
+| javax → jakarta 迁移面大 | 升级工期 | 从现在起隔离 `javax`、写测试、用 OpenRewrite |
+| 暴露高权限查询/命令接口 | 严重安全事故 | 白名单、只读账号、参数绑定、审计、限流 |
+| IBM i 上 JVM 内存/性能有限 | 服务不稳定 | `-Xmx` 限制、压测、连接池调优 |
+| 自装非官方 JDK | 无支持 | 生产环境禁止，只用正式 LPP |
+| 默认 JVM 优先级被改变 | 影响既有应用 | 用 job 级 `JAVA_HOME` |
+
+---
+
+## 15. 决策记录与待补充事项
+
+### 已确认
+
+| 问题 | 结论 |
+|---|---|
+| 部署位置 | IBM i（默认方案 B：IFS 可执行 JAR） |
+| 鉴权 | JWT，自建签发（client credentials） |
+| MCP | 需要 |
+| 测试环境 | US400CND |
+| IBM i 连接信息 | 按业务需求提供 |
+| 多服务器 | 支持：通用模块 + 按服务器启用专属模块（见第 10 节） |
+| 项目结构 | ibmirestapi 独立纯后端（api/web monorepo）；消费方独立，如测试项目 ibmiops，通过 JWT + HTTP 调用（见第 11 节） |
+
+### 待补充
+
+- [ ] MCP 的 AI 客户端有哪些（Claude Desktop、VS Code Copilot、OpenCode 等）？MCP 适配器部署在 IBM i PASE 还是外部？
+- [ ] CI/CD 工具是什么（GitHub Actions、Jenkins、其他）？代码仓库在哪里？
+- [ ] 生产 IBM i 系统名是什么？US400CND 是否为测试机？
+- [ ] 各业务对应的目标库、表、只读/读写账号。
+- [ ] 第一批真实业务场景是哪一个（客户 / 物料 / 库存 / 订单 …）？
+- [ ] 数据量级、并发与响应时间要求（SLA）。
+- [ ] 是否已申请安装 Java 17（`5770-JV1` Option 20）？
+
+---
+
+## 16. 里程碑
+
+| 里程碑 | 内容 | 状态 |
+|---|---|---|
+| M0 | 设计方案确认（本文档） | 完成 |
+| M1 | 项目骨架 + 示例接口跑通 | 完成（mock 环境） |
+| M2 | 鉴权、审计、OpenAPI 完整 | 完成 |
+| M3 | 部署到 IBM i（US400CND 测试环境） | 待开始（需要 IBM i 访问） |
+| M4 | 业务 API 第一批 | 进行中（orders / customers 示例模块） |
+| M5 | Java 17 安装完成 | 待开始 |
+| M6 | Spring Boot 3 迁移完成 | 待开始 |
+| M7 | MCP 适配器 | 完成（stdio，工具转调 REST） |
+| M8 | ibmiops 测试控制台（BFF + Vue） | 完成（本地 mock 联调） |
+
+---
+
+## 17. 当前实现状态（2026-12-14）
+
+| 组件 | 验证结果 |
+|---|---|
+| `ibmirestapi/api` | 6/6 集成测试通过；HTTP 冒烟测试通过；Swagger UI 返回 200 |
+| `ibmiops-backend` | 4/4 测试通过；与 API 联调通过（含 404 负向用例） |
+| `ibmiops-frontend` | `npm ci` 0 漏洞；`npm run build` 通过；三端代理联调通过 |
+| `mcp/` | 7 个工具注册成功；`list_servers` / `list_libraries` / `list_orders` 调用成功；不支持模块时返回 `isError` |
+| 本地 CI（`ci.ps1`） | 全部步骤通过 |
+
+尚未验证（需要真实 IBM i 环境）：
+
+- jt400 连接真实 Db2 for i；
+- 在 IBM i 的 Java 11 上运行；
+- PASE 部署、作业与自启动；
+- Mapepire / Node.js 在 IBM i 上的 MCP 运行。
+
+---
+
+## 附录 A：初始 pom 依赖清单（Boot 2.7 / Java 11）
+
+```xml
+<parent>
+  <groupId>org.springframework.boot</groupId>
+  <artifactId>spring-boot-starter-parent</artifactId>
+  <version>2.7.18</version>
+</parent>
+
+<properties>
+  <java.version>11</java.version>
+</properties>
+
+<dependencies>
+  <!-- Web / JSON -->
+  <dependency>
+    <groupId>org.springframework.boot</groupId>
+    <artifactId>spring-boot-starter-web</artifactId>
+  </dependency>
+
+  <!-- 参数校验 -->
+  <dependency>
+    <groupId>org.springframework.boot</groupId>
+    <artifactId>spring-boot-starter-validation</artifactId>
+  </dependency>
+
+  <!-- 安全 + JWT（自建签发需要 jose / resource server） -->
+  <dependency>
+    <groupId>org.springframework.boot</groupId>
+    <artifactId>spring-boot-starter-security</artifactId>
+  </dependency>
+  <dependency>
+    <groupId>org.springframework.boot</groupId>
+    <artifactId>spring-boot-starter-oauth2-resource-server</artifactId>
+  </dependency>
+
+  <!-- 数据访问（MyBatis-Plus 会传递引入 jdbc） -->
+  <dependency>
+    <groupId>com.baomidou</groupId>
+    <artifactId>mybatis-plus-boot-starter</artifactId>
+    <version>3.5.x 最新版</version>
+  </dependency>
+
+  <!-- IBM i 驱动 -->
+  <dependency>
+    <groupId>net.sf.jt400</groupId>
+    <artifactId>jt400</artifactId>
+    <version>Maven Central 最新版</version>
+  </dependency>
+
+  <!-- 监控 -->
+  <dependency>
+    <groupId>org.springframework.boot</groupId>
+    <artifactId>spring-boot-starter-actuator</artifactId>
+  </dependency>
+
+  <!-- OpenAPI（Boot 2 用 1.x） -->
+  <dependency>
+    <groupId>org.springdoc</groupId>
+    <artifactId>springdoc-openapi-ui</artifactId>
+    <version>1.8.0</version>
+  </dependency>
+
+  <!-- 测试 -->
+  <dependency>
+    <groupId>org.springframework.boot</groupId>
+    <artifactId>spring-boot-starter-test</artifactId>
+    <scope>test</scope>
+  </dependency>
+  <dependency>
+    <groupId>org.springframework.security</groupId>
+    <artifactId>spring-security-test</artifactId>
+    <scope>test</scope>
+  </dependency>
+</dependencies>
+```
+
+版本约定：
+
+- `jt400`、`mybatis-plus` 用 Maven Central 上的最新 3.5.x / 最新版，并记录到变更日志。
+- 升级 Boot 3 时：MyBatis-Plus 换 `mybatis-plus-spring-boot3-starter`，springdoc 换 2.x。
+- 不用 JPA / Hibernate。

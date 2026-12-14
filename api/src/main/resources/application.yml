@@ -1,0 +1,71 @@
+server:
+  port: 8080
+
+spring:
+  application:
+    name: ibmirestapi
+  jackson:
+    default-property-inclusion: non_null
+
+mybatis-plus:
+  configuration:
+    map-underscore-to-camel-case: true
+
+springdoc:
+  api-docs:
+    path: /v3/api-docs
+  swagger-ui:
+    path: /swagger-ui.html
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+
+app:
+  security:
+    jwt:
+      issuer: ibmirestapi
+      audience: ibmi-api
+      ttl: 30m
+    clients:
+      - id: ibmiops
+        secret: ${IBMI_CLIENT_IOPS_SECRET:change-me-iops}
+        scopes: [ibmi.read, orders.read, customers.read]
+        servers: [US400CND, US400HKD]
+      - id: ai-agent
+        secret: ${IBMI_CLIENT_AI_SECRET:change-me-ai}
+        scopes: [ibmi.read]
+        servers: [US400CND, US400HKD]
+      - id: cnd-only
+        secret: ${IBMI_CLIENT_CND_SECRET:change-me-cnd}
+        scopes: [ibmi.read]
+        servers: [US400CND]
+
+  servers:
+    US400CND:
+      description: IBM i server US400CND (mock)
+      default-library: ORDERLIB
+      capabilities: [core, orders]
+      allowed-tables: [ORDERLIB.ORDERS]
+      mock: true
+      jdbc-url: "jdbc:h2:mem:US400CND;MODE=DB2;DB_CLOSE_DELAY=-1;DATABASE_TO_UPPER=TRUE"
+      username: sa
+      password: ""
+      pool-size: 3
+
+    US400HKD:
+      description: IBM i server US400HKD (mock)
+      default-library: CUSTLIB
+      capabilities: [core, customers]
+      allowed-tables: [CUSTLIB.CUSTOMERS]
+      mock: true
+      jdbc-url: "jdbc:h2:mem:US400HKD;MODE=DB2;DB_CLOSE_DELAY=-1;DATABASE_TO_UPPER=TRUE"
+      username: sa
+      password: ""
+      pool-size: 3
+
+logging:
+  level:
+    com.example.ibmirestapi: INFO

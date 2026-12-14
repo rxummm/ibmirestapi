@@ -1,0 +1,39 @@
+package com.example.ibmirestapi.config;
+
+import lombok.Data;
+import org.springframework.boot.context.properties.ConfigurationProperties;
+import org.springframework.stereotype.Component;
+
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+@Data
+@Component
+@ConfigurationProperties(prefix = "app")
+public class ServerProperties {
+
+    private Map<String, ServerDef> servers = new LinkedHashMap<>();
+
+    @Data
+    public static class ServerDef {
+        private String description;
+        private String defaultLibrary;
+        private List<String> capabilities = new ArrayList<>();
+        private List<String> allowedTables = new ArrayList<>();
+        private boolean mock;
+        private String jdbcUrl;
+        private String host;
+        private String username;
+        private String password;
+        private int poolSize = 3;
+
+        public String resolveJdbcUrl() {
+            if (jdbcUrl != null && !jdbcUrl.isBlank()) {
+                return jdbcUrl;
+            }
+            return "jdbc:as400://" + host + ";prompt=false;translate binary=true";
+        }
+    }
+}
