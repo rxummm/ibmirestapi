@@ -1,0 +1,165 @@
+package com.example.ibmirestapi.audit;
+
+import com.example.ibmirestapi.config.AuditProperties;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.dao.DataAccessException;
+import org.springframework.jdbc.core.ConnectionCallback;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Service;
+import org.springframework.util.StringUtils;
+
+import javax.annotation.PostConstruct;
+import java.sql.ResultSet;
+import java.sql.Timestamp;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+@Slf4j
+@Service
+public class AuditService {
+
+    private static final String TABLE = "AUDIT_LOG";
+    private static final int MAX_PAGE_SIZE = 100;
+    private static final int MAX_EXPORT_ROWS = 10000;
+    private static final String EXPORT_COLUMNS = "ID, EVENT_TIME, EVENT_TYPE, CLIENT_ID, SERVER_ID,"
+            + " METHOD, URI, STATUS, TRACE_ID, DETAIL, DURATION_MS";
+
+    private final JdbcTemplate auditJdbcTemplate;
+    private final AuditProperties auditProperties;
+
+    public AuditService(@Qualifier("auditJdbcTemplate") JdbcTemplate auditJdbcTemplate,
+                        AuditProperties auditProperties) {
+        this.auditJdbcTemplate = auditJdbcTemplate;
+        this.auditProperties = auditProperties;
+    }
+
+    @PostConstruct
+    public void init() {
+        if (!auditProperties.isEnabled()) {
+            return;
+        }
+        try {
+            Boolean exists = auditJdbcTemplate.execute((ConnectionCallback<Boolean>) connection -> {
+                try (ResultSet rs = connection.getMetaData()
+                        .getTables(connection.getCatalog(), null, TABLE, null)) {
+                    return rs.next();
+                }
+            });
+            if (!Boolean.TRUE.equals(exists)) {
+                auditJdbcTemplate.execute("CREATE TABLE " + TABLE + " ("
+                        + "ID VARCHAR(36) NOT NULL PRIMARY KEY,"
+                        + "EVENT_TIME TIMESTAMP NOT NULL,"
+                        + "EVENT_TYPE VARCHAR(40) NOT NULL,"
+                        + "CLIENT_ID VARCHAR(80),"
+                        + "SERVER_ID VARCHAR(20),"
+                        + "METHOD VARCHAR(10),"
+                        + "URI VARCHAR(255),"
+                        + "STATUS INT,"
+                        + "TRACE_ID VARCHAR(64),"
+                        + "DETAIL VARCHAR(500),"
+                        + "DURATION_MS BIGINT)");
+                log.info("Created audit table {}", TABLE);
+            }
+        } catch (DataAccessException e) {
+            log.warn("Audit storage is not available: {}", e.getMostSpecificCause().getMessage());
+        }
+    }
+
+    public void record(AuditEvent event) {
+        if (!auditProperties.isEnabled()) {
+            return;
+        }
+        try {
+            auditJdbcTemplate.update(
+                    "INSERT INTO " + TABLE
+                            + " (ID, EVENT_TIME, EVENT_TYPE, CLIENT_ID, SERVER_ID, METHOD, URI, STATUS, TRACE_ID, DETAIL, DURATION_MS)"
+                            + " VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                    UUID.randomUUID().toString(),
+                    Timestamp.from(event.getEventTime()),
+                    event.getEventType(),
+                    event.getClientId(),
+                    event.getServerId(),
+                    event.getMethod(),
+                    event.getUri(),
+                    event.getStatus(),
+                    event.getTraceId(),
+                    event.getDetail(),
+                    event.getDurationMs());
+        } catch (DataAccessException e) {
+            log.warn("Failed to persist audit event: {}", e.getMostSpecificCause().getMessage());
+        }
+    }
+
+    public Map<String, Object> query(String client, String server, Integer status, String traceId,
+                                     int page, int size) {
+        Filter filter = filter(client, server, status, traceId);
+
+        int safePage = Math.max(page, 0);
+        int safeSize = Math.min(Math.max(size, 1), MAX_PAGE_SIZE);
+        int offset = safePage * safeSize;
+
+        Long total = auditJdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM " + TABLE + filter.where, Long.class, filter.args.toArray());
+        List<Map<String, Object>> rows = auditJdbcTemplate.queryForList(
+                "SELECT * FROM " + TABLE + filter.where
+                        + " ORDER BY EVENT_TIME DESC OFFSET " + offset
+                        + " ROWS FETCH NEXT " + safeSize + " ROWS ONLY",
+                filter.args.toArray());
+
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("content", rows);
+        result.put("page", safePage);
+        result.put("size", safeSize);
+        result.put("totalElements", total == null ? 0 : total);
+        return result;
+    }
+
+    /**
+     * Same filters as {@link #query}, but returns a flat, capped (10000 rows)
+     * result set for CSV export.
+     */
+    public List<Map<String, Object>> export(String client, String server, Integer status, String traceId) {
+        Filter filter = filter(client, server, status, traceId);
+        return auditJdbcTemplate.queryForList(
+                "SELECT " + EXPORT_COLUMNS + " FROM " + TABLE + filter.where
+                        + " ORDER BY EVENT_TIME DESC"
+                        + " OFFSET 0 ROWS FETCH NEXT " + MAX_EXPORT_ROWS + " ROWS ONLY",
+                filter.args.toArray());
+    }
+
+    private Filter filter(String client, String server, Integer status, String traceId) {
+        StringBuilder where = new StringBuilder(" WHERE 1=1");
+        List<Object> args = new ArrayList<>();
+        if (StringUtils.hasText(client)) {
+            where.append(" AND CLIENT_ID = ?");
+            args.add(client);
+        }
+        if (StringUtils.hasText(server)) {
+            where.append(" AND SERVER_ID = ?");
+            args.add(server);
+        }
+        if (status != null) {
+            where.append(" AND STATUS = ?");
+            args.add(status);
+        }
+        if (StringUtils.hasText(traceId)) {
+            where.append(" AND TRACE_ID = ?");
+            args.add(traceId);
+        }
+        return new Filter(where.toString(), args);
+    }
+
+    private static final class Filter {
+        private final String where;
+        private final List<Object> args;
+
+        private Filter(String where, List<Object> args) {
+            this.where = where;
+            this.args = args;
+        }
+    }
+}

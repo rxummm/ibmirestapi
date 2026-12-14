@@ -1,0 +1,62 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Create GitHub Release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # 需要完整历史来生成 git log 和查找上一个 tag。
+          fetch-depth: 0
+
+      - name: Generate release notes
+        run: |
+          set -eu
+          TAG="${GITHUB_REF_NAME}"
+          VERSION="${TAG#v}"
+          NOTES=release-notes.md
+
+          echo "## ${TAG}" > "$NOTES"
+          echo >> "$NOTES"
+
+          if [ -f CHANGELOG.md ] && grep -qE "^##[[:space:]]+(\[)?${VERSION}" CHANGELOG.md; then
+            echo "Notes from CHANGELOG.md:" >> "$NOTES"
+            awk -v ver="$VERSION" '
+              $0 ~ "^##[[:space:]]+\\[?" ver { found=1; next }
+              found && /^##[[:space:]]/ { exit }
+              found { print }
+            ' CHANGELOG.md >> "$NOTES"
+          else
+            PREV="$(git describe --tags --abbrev=0 "${TAG}^" 2>/dev/null || true)"
+            if [ -n "$PREV" ]; then
+              echo "Changes since ${PREV}:" >> "$NOTES"
+              git log --no-merges --pretty=format:'- %s (%h)' "${PREV}..${TAG}" >> "$NOTES"
+            else
+              echo "Changes:" >> "$NOTES"
+              git log --no-merges --pretty=format:'- %s (%h)' "${TAG}" >> "$NOTES"
+            fi
+            echo >> "$NOTES"
+          fi
+
+          echo >> "$NOTES"
+          echo "_Full changelog: https://github.com/${GITHUB_REPOSITORY}/commits/${TAG}_" >> "$NOTES"
+
+      - name: Show release notes
+        run: cat release-notes.md
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          name: ${{ github.ref_name }}
+          body_path: release-notes.md
+          draft: false
+          prerelease: ${{ contains(github.ref_name, '-') }}

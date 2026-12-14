@@ -13,8 +13,18 @@ import java.util.List;
 @ConfigurationProperties(prefix = "app.security")
 public class SecurityProperties {
 
+    /**
+     * When true, startup is refused if the security posture check finds
+     * placeholder client secrets or a missing JWT RSA key pair.
+     */
+    private boolean strict;
+
     private Jwt jwt = new Jwt();
-    private List<ClientDef> clients = new ArrayList<>();
+    /**
+     * Replaced as a whole when the control database is reloaded, so readers
+     * always see a complete registry.
+     */
+    private volatile List<ClientDef> clients = new ArrayList<>();
 
     @Data
     public static class Jwt {
@@ -28,6 +38,7 @@ public class SecurityProperties {
     @Data
     public static class ClientDef {
         private String id;
+        @lombok.ToString.Exclude
         private String secret;
         private List<String> scopes = new ArrayList<>();
         private List<String> servers = new ArrayList<>();

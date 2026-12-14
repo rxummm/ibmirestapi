@@ -1,0 +1,47 @@
+# Service Commander 示例（IBM i）
+#
+# 注意：Service Commander 是“一个文件一个 service”，文件名即服务名。
+# 本文件只是示例合集，实际使用时请拆成：
+#   /QOpenSys/etc/sc/services/ibmirestapi.yaml
+#   /QOpenSys/etc/sc/services/portal-backend.yaml
+# 每份文件只保留对应的一段（--- 分隔符之间的内容）。
+#
+# 安装：yum install service-commander
+# 使用：sc start ibmirestapi / sc stop ibmirestapi / sc check group:all
+---
+# ibmirestapi - IBM i REST API（Spring Boot，端口 8080）
+name: IBM i REST API
+dir: /home/ibmiapi/app
+start_cmd: /home/ibmiapi/app/start.sh
+stop_cmd: /home/ibmiapi/app/stop.sh
+check_alive: 8080
+startup_wait_time: 90
+stop_wait_time: 45
+log_dir: /home/ibmiapi/logs
+# 以批作业方式运行，作业名在 WRKACTJOB 中可见。
+batch_mode: 'true'
+sbmjob_jobname: IBMIAPI
+sbmjob_opts: JOBQ(QSYSNOMAX)
+environment_vars:
+  - JAVA_HOME=/QOpenSys/QIBM/ProdData/JavaVM/jdk11/64bit
+  - JAVA_XMS=256m
+  - JAVA_XMX=1024m
+groups:
+  - ibmi-apps
+---
+# portal-backend - 用户门户 BFF（Spring Boot，端口 8082）
+name: IBM i 用户门户 BFF
+dir: /home/ibmiportal/app
+start_cmd: /home/ibmiportal/start.sh
+stop_cmd: /home/ibmiportal/stop.sh
+check_alive: 8082
+startup_wait_time: 90
+stop_wait_time: 45
+log_dir: /home/ibmiportal/logs
+batch_mode: 'true'
+sbmjob_jobname: PORTAL
+sbmjob_opts: JOBQ(QSYSNOMAX)
+environment_vars:
+  - JAVA_HOME=/QOpenSys/QIBM/ProdData/JavaVM/jdk11/64bit
+groups:
+  - ibmi-apps

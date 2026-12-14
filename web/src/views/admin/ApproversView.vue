@@ -1,0 +1,369 @@
+<script setup>
+import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import { Plus, Refresh } from '@element-plus/icons-vue'
+import {
+  createAccessApprover,
+  deleteAccessApprover,
+  fetchAccessApprovers,
+} from '../../api/access'
+
+defineOptions({ name: 'approvers' })
+
+const { t, te } = useI18n()
+
+const SCOPE_TYPES = ['ALL', 'ZONE', 'GROUP']
+
+/* ---------------- 审批人列表 ---------------- */
+const approvers = ref([])
+const loading = ref(false)
+const error = ref('')
+
+/** 兼容 camelCase 与数据库大写列名两种返回结构。 */
+function field(row, ...names) {
+  for (const name of names) {
+    const value = row?.[name]
+    if (value !== undefined && value !== null) return value
+  }
+  return undefined
+}
+
+function idOf(row) {
+  return field(row, 'id', 'ID')
+}
+
+function scopeTypeOf(row) {
+  return String(field(row, 'scopeType', 'SCOPE_TYPE') ?? '').toUpperCase()
+}
+
+function scopeIdOf(row) {
+  return field(row, 'scopeId', 'SCOPE_ID') ?? ''
+}
+
+function usernameOf(row) {
+  return field(row, 'username', 'USERNAME') ?? ''
+}
+
+function remarkOf(row) {
+  return field(row, 'remark', 'REMARK') ?? ''
+}
+
+function rowKey(row) {
+  return idOf(row) ?? `${scopeTypeOf(row)}:${scopeIdOf(row)}:${usernameOf(row)}`
+}
+
+function scopeTypeLabel(type) {
+  const value = String(type || '').toUpperCase()
+  if (!value) return '-'
+  const key = `approvers.scopeType.${value}`
+  return te(key) ? t(key) : value
+}
+
+function scopeTypeTag(type) {
+  switch (String(type || '').toUpperCase()) {
+    case 'ALL':
+      return 'info'
+    case 'ZONE':
+      return 'warning'
+    case 'GROUP':
+      return 'primary'
+    default:
+      return 'info'
+  }
+}
+
+/* ---------------- 新增对话框 ---------------- */
+const dialogVisible = ref(false)
+const submitting = ref(false)
+const formRef = ref()
+
+const form = reactive({
+  scopeType: 'ALL',
+  scopeId: '*',
+  username: '',
+  remark: '',
+})
+
+const rules = computed(() => ({
+  scopeType: [
+    { required: true, message: t('approvers.validation.scopeTypeRequired'), trigger: 'change' },
+  ],
+  scopeId: [
+    {
+      validator: (_rule, value, callback) => {
+        if (form.scopeType === 'ALL') {
+          callback()
+          return
+        }
+        if (!String(value || '').trim()) {
+          callback(new Error(t('approvers.validation.scopeIdRequired')))
+          return
+        }
+        callback()
+      },
+      trigger: ['blur', 'change'],
+    },
+  ],
+  username: [
+    { required: true, message: t('approvers.validation.usernameRequired'), trigger: 'blur' },
+  ],
+}))
+
+const scopeIdPlaceholder = computed(() =>
+  form.scopeType === 'ALL'
+    ? t('approvers.scopePlaceholder.ALL')
+    : t(`approvers.scopePlaceholder.${form.scopeType}`),
+)
+
+watch(
+  () => form.scopeType,
+  (type) => {
+    if (type === 'ALL') {
+      form.scopeId = '*'
+    } else if (form.scopeId === '*') {
+      form.scopeId = ''
+    }
+  },
+)
+
+function openCreate() {
+  form.scopeType = 'ALL'
+  form.scopeId = '*'
+  form.username = ''
+  form.remark = ''
+  dialogVisible.value = true
+  nextTick(() => formRef.value?.clearValidate())
+}
+
+async function handleSubmit() {
+  const valid = await formRef.value?.validate().catch(() => false)
+  if (!valid) return
+
+  submitting.value = true
+  try {
+    await createAccessApprover({
+      scopeType: form.scopeType,
+      scopeId: form.scopeType === 'ALL' ? form.scopeId.trim() || '*' : form.scopeId.trim(),
+      username: form.username.trim(),
+      remark: form.remark.trim(),
+    })
+    ElMessage.success(t('approvers.createSuccess'))
+    dialogVisible.value = false
+    await loadApprovers()
+  } catch {
+    // 错误提示由 Axios 拦截器统一展示后端 message
+  } finally {
+    submitting.value = false
+  }
+}
+
+/* ---------------- 删除 ---------------- */
+const deletingId = ref(null)
+
+async function handleDelete(row) {
+  const id = idOf(row)
+  if (id === undefined || id === null || id === '') return
+
+  try {
+    await ElMessageBox.confirm(
+      t('approvers.deleteConfirm', { username: usernameOf(row) || '-' }),
+      t('approvers.deleteTitle'),
+      {
+        confirmButtonText: t('approvers.delete'),
+        cancelButtonText: t('common.cancel'),
+        type: 'warning',
+      },
+    )
+  } catch {
+    return
+  }
+
+  deletingId.value = id
+  try {
+    await deleteAccessApprover(id)
+    ElMessage.success(t('approvers.deleteSuccess'))
+    await loadApprovers()
+  } catch {
+    // 错误提示由 Axios 拦截器统一展示后端 message
+  } finally {
+    deletingId.value = null
+  }
+}
+
+/* ---------------- 加载 ---------------- */
+async function loadApprovers() {
+  loading.value = true
+  error.value = ''
+  try {
+    approvers.value = await fetchAccessApprovers()
+  } catch {
+    error.value = t('approvers.loadFailed')
+    approvers.value = []
+  } finally {
+    loading.value = false
+  }
+}
+
+onMounted(loadApprovers)
+</script>
+
+<template>
+  <div class="page-container">
+    <el-alert
+      v-if="error"
+      :title="error"
+      type="error"
+      show-icon
+      :closable="false"
+      class="mb16"
+    />
+
+    <el-card shadow="never">
+      <template #header>
+        <div class="card-header">
+          <span class="card-title">{{ t('approvers.title') }}</span>
+          <div class="toolbar">
+            <el-button plain :icon="Refresh" :loading="loading" @click="loadApprovers">
+              {{ t('common.refresh') }}
+            </el-button>
+            <el-button type="primary" plain :icon="Plus" @click="openCreate">
+              {{ t('approvers.add') }}
+            </el-button>
+          </div>
+        </div>
+      </template>
+
+      <el-table v-loading="loading" :data="approvers" :row-key="rowKey" stripe border>
+        <el-table-column :label="t('approvers.columns.scopeType')" width="120">
+          <template #default="{ row }">
+            <el-tag :type="scopeTypeTag(scopeTypeOf(row))" size="small" effect="plain">
+              {{ scopeTypeLabel(scopeTypeOf(row)) }}
+            </el-tag>
+          </template>
+        </el-table-column>
+
+        <el-table-column :label="t('approvers.columns.scopeId')" min-width="150">
+          <template #default="{ row }">
+            <span class="mono">{{ scopeIdOf(row) || '-' }}</span>
+          </template>
+        </el-table-column>
+
+        <el-table-column :label="t('approvers.columns.username')" min-width="150">
+          <template #default="{ row }">
+            <span>{{ usernameOf(row) || '-' }}</span>
+          </template>
+        </el-table-column>
+
+        <el-table-column
+          :label="t('approvers.columns.remark')"
+          min-width="220"
+          show-overflow-tooltip
+        >
+          <template #default="{ row }">{{ remarkOf(row) || '-' }}</template>
+        </el-table-column>
+
+        <el-table-column :label="t('approvers.columns.actions')" width="100" fixed="right">
+          <template #default="{ row }">
+            <div class="table-actions">
+              <el-button
+                link
+                type="danger"
+                :loading="deletingId === idOf(row)"
+                @click="handleDelete(row)"
+              >
+                {{ t('approvers.delete') }}
+              </el-button>
+            </div>
+          </template>
+        </el-table-column>
+
+        <template #empty>
+          <el-empty v-if="!loading && !error" :image-size="64" :description="t('approvers.empty')" />
+        </template>
+      </el-table>
+    </el-card>
+
+    <el-dialog
+      v-model="dialogVisible"
+      :title="t('approvers.createTitle')"
+      width="540px"
+      :close-on-click-modal="false"
+      :close-on-press-escape="!submitting"
+      :show-close="!submitting"
+    >
+      <el-form
+        ref="formRef"
+        :model="form"
+        :rules="rules"
+        label-width="120px"
+        @submit.prevent="handleSubmit"
+      >
+        <el-form-item :label="t('approvers.form.scopeType')" prop="scopeType">
+          <el-select v-model="form.scopeType" class="full-width" :disabled="submitting">
+            <el-option
+              v-for="type in SCOPE_TYPES"
+              :key="type"
+              :label="scopeTypeLabel(type)"
+              :value="type"
+            />
+          </el-select>
+        </el-form-item>
+
+        <el-form-item :label="t('approvers.form.scopeId')" prop="scopeId">
+          <el-input
+            v-model="form.scopeId"
+            :placeholder="scopeIdPlaceholder"
+            :disabled="submitting || form.scopeType === 'ALL'"
+            maxlength="80"
+          />
+        </el-form-item>
+
+        <el-form-item :label="t('approvers.form.username')" prop="username">
+          <el-input
+            v-model="form.username"
+            :placeholder="t('approvers.form.usernamePlaceholder')"
+            :disabled="submitting"
+            maxlength="10"
+          />
+        </el-form-item>
+
+        <el-form-item :label="t('approvers.form.remark')" prop="remark">
+          <el-input
+            v-model="form.remark"
+            type="textarea"
+            :rows="3"
+            :placeholder="t('approvers.form.remarkPlaceholder')"
+            maxlength="200"
+            show-word-limit
+            :disabled="submitting"
+          />
+        </el-form-item>
+      </el-form>
+
+      <template #footer>
+        <el-button :disabled="submitting" @click="dialogVisible = false">
+          {{ t('common.cancel') }}
+        </el-button>
+        <el-button type="primary" :loading="submitting" @click="handleSubmit">
+          {{ t('approvers.submit') }}
+        </el-button>
+      </template>
+    </el-dialog>
+  </div>
+</template>
+
+<style scoped>
+.card-title {
+  font-weight: 600;
+  color: var(--app-text);
+}
+
+.mono {
+  font-family: 'Cascadia Code', Consolas, monospace;
+}
+
+.full-width {
+  width: 100%;
+}
+</style>

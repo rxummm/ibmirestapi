@@ -8,7 +8,7 @@ on:
 
 jobs:
   api:
-    name: API - mvn test
+    name: API - mvn test with JaCoCo
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -20,9 +20,30 @@ jobs:
           java-version: '11'
           cache: maven
 
-      - name: Run tests
+      # 不改 pom：用 JaCoCo 插件的完整坐标，先 prepare-agent 再 test，最后生成报告。
+      - name: Run tests with coverage
         working-directory: api
-        run: mvn -B test
+        run: >
+          mvn -B
+          org.jacoco:jacoco-maven-plugin:0.8.12:prepare-agent
+          test
+          org.jacoco:jacoco-maven-plugin:0.8.12:report
+
+      - name: Upload surefire reports
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: api-surefire-reports
+          path: api/target/surefire-reports/
+          if-no-files-found: warn
+
+      - name: Upload JaCoCo coverage report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: api-jacoco-report
+          path: api/target/site/jacoco/
+          if-no-files-found: warn
 
   mcp:
     name: MCP - npm ci and syntax check
@@ -47,3 +68,39 @@ jobs:
           node --check src/index.js
           node --check src/ibmiClient.js
           node --check src/config.js
+
+  web:
+    name: Web - npm ci, audit and build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Install dependencies
+        working-directory: web
+        run: npm ci
+
+      # 高危漏洞只告警不阻断：continue-on-error + 上传日志。
+      # GitHub Actions 的 bash 默认开启 pipefail，tee 不会吞掉 npm audit 的退出码。
+      - name: Audit dependencies (high)
+        working-directory: web
+        continue-on-error: true
+        run: npm audit --audit-level=high 2>&1 | tee npm-audit.log
+
+      - name: Upload npm audit log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: web-npm-audit
+          path: web/npm-audit.log
+          if-no-files-found: ignore
+
+      - name: Build
+        working-directory: web
+        run: npm run build

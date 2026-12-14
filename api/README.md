@@ -41,6 +41,20 @@ $token = (Invoke-RestMethod -Method Post -Uri "http://localhost:8080/api/v1/auth
 | `GET /api/v1/servers/{id}/{lib}/{table}` | 受控分页查询（白名单） | `ibmi.read` |
 | `GET /api/v1/servers/{id}/orders` | 订单模块（CND） | `orders.read` |
 | `GET /api/v1/servers/{id}/customers` | 客户模块（HKD） | `customers.read` |
+| `GET /api/v1/admin/servers` | 服务器注册表（内存视图） | `ibmi.admin` |
+| `POST /api/v1/admin/servers` | 新增服务器注册表项 | `ibmi.admin` |
+| `PATCH /api/v1/admin/servers/{serverId}` | 修改服务器注册表项 | `ibmi.admin` |
+| `DELETE /api/v1/admin/servers/{serverId}` | 删除服务器注册表项 | `ibmi.admin` |
+
+### 服务器注册表写入
+
+`POST/PATCH/DELETE /api/v1/admin/servers` 写入控制库的
+`IBMI_SERVER` / `IBMI_SERVER_CAPABILITY` / `IBMI_SERVER_TABLE`，并记审计日志。
+连接池只在启动时创建，因此响应总是包含 `restartRequired: true`，
+需要重启应用后生效。`mock: true` 的服务器必须提供 `jdbcUrl`；真实服务器
+至少提供 `host` 或 `jdbcUrl`。白名单表格式为 `LIB.TABLE`。
+
+安全相关配置（固定 RSA 密钥、严格模式、HSTS、共享限流）见 `SECURITY.md`。
 
 ## 配置
 

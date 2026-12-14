@@ -2,6 +2,7 @@ package com.example.ibmirestapi.web;
 
 import com.example.ibmirestapi.service.GenericQueryService;
 import com.example.ibmirestapi.service.MetadataService;
+import com.example.ibmirestapi.config.ServerProperties;
 import lombok.RequiredArgsConstructor;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -12,6 +13,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Collectors;
 
 @RestController
 @RequestMapping("/api/v1/servers/{serverId}")
@@ -20,6 +22,7 @@ public class CoreController {
 
     private final MetadataService metadataService;
     private final GenericQueryService genericQueryService;
+    private final ServerProperties serverProperties;
 
     @GetMapping("/ibmi/system")
     @PreAuthorize("hasAuthority('SCOPE_ibmi.read')")
@@ -30,13 +33,26 @@ public class CoreController {
     @GetMapping("/ibmi/libraries")
     @PreAuthorize("hasAuthority('SCOPE_ibmi.read')")
     public ApiResponse<List<String>> libraries(@PathVariable String serverId) {
-        return ApiResponse.ok(metadataService.libraries());
+        return ApiResponse.ok(metadataService.libraries(serverId));
     }
 
     @GetMapping("/ibmi/{lib}/tables")
     @PreAuthorize("hasAuthority('SCOPE_ibmi.read')")
     public ApiResponse<List<String>> tables(@PathVariable String serverId, @PathVariable String lib) {
-        return ApiResponse.ok(metadataService.tables(lib));
+        List<String> tables = metadataService.tables(serverId, lib);
+        ServerProperties.ServerDef server = serverProperties.getServers().get(serverId);
+        if (server == null) {
+            return ApiResponse.ok(tables);
+        }
+        // 只展示该服务器白名单内允许查询的表，避免点了才报 TABLE_NOT_ALLOWED。
+        String prefix = lib.toUpperCase() + ".";
+        List<String> allowed = server.getAllowedTables().stream()
+                .filter(entry -> entry.toUpperCase().startsWith(prefix))
+                .map(entry -> entry.substring(prefix.length()).toUpperCase())
+                .collect(Collectors.toList());
+        return ApiResponse.ok(tables.stream()
+                .filter(table -> allowed.contains(table.toUpperCase()))
+                .collect(Collectors.toList()));
     }
 
     @GetMapping("/{lib}/{table}")

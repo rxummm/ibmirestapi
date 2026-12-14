@@ -1,6 +1,7 @@
 package com.example.ibmirestapi.config;
 
 import lombok.Data;
+import lombok.ToString;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.stereotype.Component;
 
@@ -26,6 +27,7 @@ public class ServerProperties {
         private String jdbcUrl;
         private String host;
         private String username;
+        @ToString.Exclude
         private String password;
         private int poolSize = 3;
 

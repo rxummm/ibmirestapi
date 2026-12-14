@@ -45,6 +45,24 @@ class ApiIntegrationTest {
     }
 
     @Test
+    void ordersCursorPaginationUsesKeyset() throws Exception {
+        String token = token("ibmiops", "change-me-iops", "orders.read");
+
+        mockMvc.perform(get("/api/v1/servers/US400CND/orders/cursor?size=2")
+                        .header("Authorization", bearer(token)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.content", hasSize(2)))
+                .andExpect(jsonPath("$.data.hasMore").value(true))
+                .andExpect(jsonPath("$.data.nextCursor").value(1002));
+
+        mockMvc.perform(get("/api/v1/servers/US400CND/orders/cursor?size=2&afterOrderId=1002")
+                        .header("Authorization", bearer(token)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.content[0].orderId").value(1003))
+                .andExpect(jsonPath("$.data.hasMore").value(false));
+    }
+
+    @Test
     void requiresAuthentication() throws Exception {
         mockMvc.perform(get("/api/v1/servers"))
                 .andExpect(status().isUnauthorized());
@@ -79,7 +97,8 @@ class ApiIntegrationTest {
 
         mockMvc.perform(get("/api/v1/servers/US400CND/ibmi/ORDERLIB/tables").header("Authorization", bearer(token)))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data", hasItem("ORDERS")));
+                .andExpect(jsonPath("$.data", hasItem("ORDERS")))
+                .andExpect(jsonPath("$.data", org.hamcrest.Matchers.not(hasItem("CALENDAR"))));
     }
 
     @Test
@@ -105,11 +124,20 @@ class ApiIntegrationTest {
 
         mockMvc.perform(get("/api/v1/servers/US400CND/orders").header("Authorization", bearer(token)))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.records", hasSize(4)));
+                .andExpect(jsonPath("$.data.content", hasSize(4)));
+
+        mockMvc.perform(get("/api/v1/servers/US400CND/orders?status=OPEN").header("Authorization", bearer(token)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.content", hasSize(2)))
+                .andExpect(jsonPath("$.data.content[0].status").value("OPEN"));
+
+        mockMvc.perform(get("/api/v1/servers/US400CND/orders?minAmount=100").header("Authorization", bearer(token)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.totalElements").value(2));
 
         mockMvc.perform(get("/api/v1/servers/US400HKD/customers").header("Authorization", bearer(token)))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.records", hasSize(3)));
+                .andExpect(jsonPath("$.data.content", hasSize(3)));
 
         mockMvc.perform(get("/api/v1/servers/US400HKD/orders").header("Authorization", bearer(token)))
                 .andExpect(status().isNotFound())

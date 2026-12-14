@@ -1,0 +1,49 @@
+import axios from 'axios'
+import { ElMessage } from 'element-plus'
+import { i18n } from '../i18n'
+
+/**
+ * 全局 Axios 实例。
+ *
+ * token 的读取与 401 后的清理/跳转由 main.js 通过 configureHttp 注入，
+ * 这样 http.js 不直接依赖 Pinia store 或 router，避免循环引用。
+ */
+const http = axios.create({
+  baseURL: '/api',
+  timeout: 15000,
+})
+
+let tokenProvider = () => ''
+let unauthorizedHandler = () => {}
+
+export function configureHttp({ tokenProvider: getToken, unauthorizedHandler: onUnauthorized } = {}) {
+  if (getToken) tokenProvider = getToken
+  if (onUnauthorized) unauthorizedHandler = onUnauthorized
+}
+
+http.interceptors.request.use((config) => {
+  const token = tokenProvider()
+  if (token) {
+    config.headers.Authorization = `Bearer ${token}`
+  }
+  return config
+})
+
+http.interceptors.response.use(
+  // 默认直接返回响应体；blob 下载（如审计 CSV）需要保留 headers 与原始数据
+  (response) => (response.config?.responseType === 'blob' ? response : response.data),
+  (error) => {
+    const status = error.response?.status
+    const message =
+      error.response?.data?.message || error.message || i18n.global.t('common.networkError')
+
+    if (status === 401) {
+      unauthorizedHandler()
+    }
+
+    ElMessage.error(message)
+    return Promise.reject(error)
+  },
+)
+
+export default http

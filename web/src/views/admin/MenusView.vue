@@ -1,0 +1,508 @@
+<script setup>
+import { computed, nextTick, onMounted, reactive, ref } from 'vue'
+import { useI18n } from 'vue-i18n'
+import { ElMessage, ElMessageBox } from 'element-plus'
+import { Plus, Refresh } from '@element-plus/icons-vue'
+import {
+  createAccessMenu,
+  deleteAccessMenu,
+  fetchAccessMenus,
+  updateAccessMenu,
+} from '../../api/access'
+
+defineOptions({ name: 'menus' })
+
+const { t, te } = useI18n()
+
+/* ---------------- 菜单树 ---------------- */
+const menuTree = ref([])
+const tableKey = ref(0)
+const loading = ref(false)
+const error = ref('')
+
+/**
+ * 后端菜单节点以 camelCase 返回；这里兼容大写列名的写法，
+ * 以便管理接口与授权接口返回结构不一致时页面仍可展示。
+ */
+function field(row, ...names) {
+  for (const name of names) {
+    const value = row?.[name]
+    if (value !== undefined && value !== null) return value
+  }
+  return undefined
+}
+
+function menuKeyOf(row) {
+  return String(field(row, 'menuKey', 'MENU_KEY') ?? '')
+}
+
+function titleKeyOf(row) {
+  return String(field(row, 'titleKey', 'TITLE_KEY') ?? '')
+}
+
+function parentKeyOf(row) {
+  return field(row, 'parentKey', 'PARENT_KEY') ?? ''
+}
+
+function pathOf(row) {
+  return field(row, 'path', 'PATH')
+}
+
+function iconOf(row) {
+  return field(row, 'icon', 'ICON')
+}
+
+function sortNoOf(row) {
+  return field(row, 'sortNo', 'SORT_NO')
+}
+
+function zoneOf(row) {
+  return field(row, 'zone', 'ZONE')
+}
+
+function levelOf(row) {
+  return field(row, 'level', 'LEVEL')
+}
+
+function menuTitle(row) {
+  const key = titleKeyOf(row)
+  if (key && te(key)) return t(key)
+  return key || menuKeyOf(row) || '-'
+}
+
+function levelType(level) {
+  const code = Number(level)
+  if (code >= 2) return 'success'
+  if (code === 1) return 'warning'
+  return 'info'
+}
+
+function levelLabel(level) {
+  if (level === undefined) return '-'
+  const code = Number(level)
+  if (code >= 2) return t('access.level.available')
+  if (code === 1) return t('access.level.requiresGrant')
+  return t('access.level.hidden')
+}
+
+function flattenMenus(nodes, out = []) {
+  for (const node of nodes || []) {
+    out.push(node)
+    if (node?.children?.length) flattenMenus(node.children, out)
+  }
+  return out
+}
+
+const flatMenus = computed(() => flattenMenus(menuTree.value))
+
+/** 后端树节点可能不带 parentKey，用树结构补出父级。 */
+const parentMap = computed(() => {
+  const map = new Map()
+  const walk = (nodes, parentKey = '') => {
+    for (const node of nodes || []) {
+      const key = menuKeyOf(node)
+      if (key) map.set(key, parentKey)
+      walk(node.children, key)
+    }
+  }
+  walk(menuTree.value)
+  return map
+})
+
+function parentOf(row) {
+  const explicit = parentKeyOf(row)
+  if (explicit) return String(explicit)
+  return parentMap.value.get(menuKeyOf(row)) || ''
+}
+
+function findNode(nodes, key) {
+  for (const node of nodes || []) {
+    if (menuKeyOf(node) === key) return node
+    const found = findNode(node.children, key)
+    if (found) return found
+  }
+  return null
+}
+
+function collectKeys(node, keys) {
+  const key = menuKeyOf(node)
+  if (key) keys.add(key)
+  for (const child of node?.children || []) collectKeys(child, keys)
+  return keys
+}
+
+/* ---------------- 新增 / 编辑对话框 ---------------- */
+const dialogVisible = ref(false)
+const editing = ref(false)
+const submitting = ref(false)
+const formRef = ref()
+
+const form = reactive({
+  menuKey: '',
+  parentKey: '',
+  titleKey: '',
+  path: '',
+  icon: '',
+  sortNo: 0,
+  zone: '',
+})
+
+const rules = computed(() => ({
+  menuKey: [{ required: true, message: t('menus.validation.menuKeyRequired'), trigger: 'blur' }],
+  titleKey: [
+    { required: true, message: t('menus.validation.titleKeyRequired'), trigger: 'blur' },
+  ],
+}))
+
+/** 上级菜单候选：编辑时排除自身及其子孙，避免形成环。 */
+const parentOptions = computed(() => {
+  const blocked = new Set()
+  if (editing.value && form.menuKey) {
+    const node = findNode(menuTree.value, form.menuKey)
+    if (node) collectKeys(node, blocked)
+  }
+  return flatMenus.value
+    .filter((node) => !blocked.has(menuKeyOf(node)))
+    .map((node) => ({
+      value: menuKeyOf(node),
+      label: `${menuTitle(node)} (${menuKeyOf(node)})`,
+    }))
+})
+
+function openCreate() {
+  editing.value = false
+  Object.assign(form, {
+    menuKey: '',
+    parentKey: '',
+    titleKey: '',
+    path: '',
+    icon: '',
+    sortNo: 0,
+    zone: '',
+  })
+  dialogVisible.value = true
+  nextTick(() => formRef.value?.clearValidate())
+}
+
+function openEdit(row) {
+  editing.value = true
+  Object.assign(form, {
+    menuKey: menuKeyOf(row),
+    parentKey: parentOf(row),
+    titleKey: titleKeyOf(row),
+    path: String(pathOf(row) ?? ''),
+    icon: String(iconOf(row) ?? ''),
+    sortNo: Number(sortNoOf(row) ?? 0) || 0,
+    zone: String(zoneOf(row) ?? ''),
+  })
+  dialogVisible.value = true
+  nextTick(() => formRef.value?.clearValidate())
+}
+
+async function handleSubmit() {
+  const valid = await formRef.value?.validate().catch(() => false)
+  if (!valid) return
+
+  submitting.value = true
+  try {
+    const payload = {
+      parentKey: form.parentKey || null,
+      titleKey: form.titleKey.trim(),
+      path: form.path.trim() || null,
+      icon: form.icon.trim() || null,
+      sortNo: Number(form.sortNo) || 0,
+      zone: form.zone.trim() || null,
+    }
+
+    if (editing.value) {
+      await updateAccessMenu(form.menuKey, payload)
+      ElMessage.success(t('menus.updateSuccess'))
+    } else {
+      await createAccessMenu({ ...payload, menuKey: form.menuKey.trim() })
+      ElMessage.success(t('menus.createSuccess'))
+    }
+
+    dialogVisible.value = false
+    await loadMenus()
+  } catch {
+    // 错误提示由 Axios 拦截器统一展示后端 message
+  } finally {
+    submitting.value = false
+  }
+}
+
+/* ---------------- 删除 ---------------- */
+const deletingKey = ref('')
+
+async function handleDelete(row) {
+  const key = menuKeyOf(row)
+  if (!key) return
+
+  try {
+    await ElMessageBox.confirm(
+      t('menus.deleteConfirm', { menu: `${menuTitle(row)} (${key})` }),
+      t('menus.deleteTitle'),
+      {
+        confirmButtonText: t('menus.delete'),
+        cancelButtonText: t('common.cancel'),
+        type: 'warning',
+      },
+    )
+  } catch {
+    return
+  }
+
+  deletingKey.value = key
+  try {
+    await deleteAccessMenu(key)
+    ElMessage.success(t('menus.deleteSuccess'))
+    await loadMenus()
+  } catch {
+    // 错误提示由 Axios 拦截器统一展示后端 message
+  } finally {
+    deletingKey.value = ''
+  }
+}
+
+/* ---------------- 加载 ---------------- */
+async function loadMenus() {
+  loading.value = true
+  error.value = ''
+  try {
+    menuTree.value = await fetchAccessMenus()
+    // 数据异步到达后重建表格，default-expand-all 才会作用于新数据。
+    tableKey.value += 1
+  } catch {
+    error.value = t('menus.loadFailed')
+    menuTree.value = []
+  } finally {
+    loading.value = false
+  }
+}
+
+onMounted(loadMenus)
+</script>
+
+<template>
+  <div class="page-container">
+    <el-alert
+      v-if="error"
+      :title="error"
+      type="error"
+      show-icon
+      :closable="false"
+      class="mb16"
+    />
+
+    <el-card shadow="never">
+      <template #header>
+        <div class="card-header">
+          <span class="card-title">{{ t('menus.title') }}</span>
+          <div class="toolbar">
+            <el-button plain :icon="Refresh" :loading="loading" @click="loadMenus">
+              {{ t('common.refresh') }}
+            </el-button>
+            <el-button type="primary" plain :icon="Plus" @click="openCreate">
+              {{ t('menus.add') }}
+            </el-button>
+          </div>
+        </div>
+      </template>
+
+      <el-table
+        :key="tableKey"
+        v-loading="loading"
+        :data="menuTree"
+        :row-key="menuKeyOf"
+        :tree-props="{ children: 'children' }"
+        default-expand-all
+        stripe
+        border
+      >
+        <el-table-column :label="t('menus.columns.title')" min-width="220">
+          <template #default="{ row }">
+            <div class="menu-title">{{ menuTitle(row) }}</div>
+            <div v-if="titleKeyOf(row)" class="cell-sub">{{ titleKeyOf(row) }}</div>
+          </template>
+        </el-table-column>
+
+        <el-table-column :label="t('menus.columns.menuKey')" min-width="160">
+          <template #default="{ row }">
+            <span class="mono">{{ menuKeyOf(row) || '-' }}</span>
+          </template>
+        </el-table-column>
+
+        <el-table-column :label="t('menus.columns.level')" width="110">
+          <template #default="{ row }">
+            <el-tag :type="levelType(levelOf(row))" size="small" effect="plain">
+              {{ levelLabel(levelOf(row)) }}
+            </el-tag>
+          </template>
+        </el-table-column>
+
+        <el-table-column :label="t('menus.columns.zone')" width="110">
+          <template #default="{ row }">
+            <span>{{ zoneOf(row) || '-' }}</span>
+          </template>
+        </el-table-column>
+
+        <el-table-column :label="t('menus.columns.path')" min-width="160" show-overflow-tooltip>
+          <template #default="{ row }">
+            <span class="mono">{{ pathOf(row) || '-' }}</span>
+          </template>
+        </el-table-column>
+
+        <el-table-column :label="t('menus.columns.sortNo')" width="90" align="right">
+          <template #default="{ row }">
+            {{ sortNoOf(row) ?? '-' }}
+          </template>
+        </el-table-column>
+
+        <el-table-column :label="t('menus.columns.actions')" width="140" fixed="right">
+          <template #default="{ row }">
+            <div class="table-actions">
+              <el-button link type="primary" @click="openEdit(row)">
+                {{ t('menus.edit') }}
+              </el-button>
+              <el-button
+                link
+                type="danger"
+                :loading="deletingKey === menuKeyOf(row)"
+                @click="handleDelete(row)"
+              >
+                {{ t('menus.delete') }}
+              </el-button>
+            </div>
+          </template>
+        </el-table-column>
+
+        <template #empty>
+          <el-empty v-if="!loading && !error" :image-size="64" :description="t('menus.empty')" />
+        </template>
+      </el-table>
+    </el-card>
+
+    <el-dialog
+      v-model="dialogVisible"
+      :title="editing ? t('menus.editTitle') : t('menus.createTitle')"
+      width="560px"
+      :close-on-click-modal="false"
+      :close-on-press-escape="!submitting"
+      :show-close="!submitting"
+    >
+      <el-form
+        ref="formRef"
+        :model="form"
+        :rules="rules"
+        label-width="120px"
+        @submit.prevent="handleSubmit"
+      >
+        <el-form-item :label="t('menus.form.menuKey')" prop="menuKey">
+          <el-input
+            v-model="form.menuKey"
+            :placeholder="t('menus.form.menuKeyPlaceholder')"
+            :disabled="editing || submitting"
+            maxlength="60"
+          />
+        </el-form-item>
+
+        <el-form-item :label="t('menus.form.parentKey')" prop="parentKey">
+          <el-select
+            v-model="form.parentKey"
+            class="full-width"
+            filterable
+            clearable
+            :placeholder="t('menus.form.parentKeyPlaceholder')"
+            :disabled="submitting"
+          >
+            <el-option
+              v-for="option in parentOptions"
+              :key="option.value"
+              :label="option.label"
+              :value="option.value"
+            />
+          </el-select>
+        </el-form-item>
+
+        <el-form-item :label="t('menus.form.titleKey')" prop="titleKey">
+          <el-input
+            v-model="form.titleKey"
+            :placeholder="t('menus.form.titleKeyPlaceholder')"
+            :disabled="submitting"
+            maxlength="120"
+          />
+        </el-form-item>
+
+        <el-form-item :label="t('menus.form.path')" prop="path">
+          <el-input
+            v-model="form.path"
+            :placeholder="t('menus.form.pathPlaceholder')"
+            :disabled="submitting"
+            maxlength="120"
+          />
+        </el-form-item>
+
+        <el-form-item :label="t('menus.form.icon')" prop="icon">
+          <el-input
+            v-model="form.icon"
+            :placeholder="t('menus.form.iconPlaceholder')"
+            :disabled="submitting"
+            maxlength="40"
+          />
+        </el-form-item>
+
+        <el-form-item :label="t('menus.form.sortNo')" prop="sortNo">
+          <el-input-number
+            v-model="form.sortNo"
+            class="full-width"
+            :min="0"
+            controls-position="right"
+            :disabled="submitting"
+          />
+        </el-form-item>
+
+        <el-form-item :label="t('menus.form.zone')" prop="zone">
+          <el-input
+            v-model="form.zone"
+            :placeholder="t('menus.form.zonePlaceholder')"
+            :disabled="submitting"
+            maxlength="16"
+          />
+        </el-form-item>
+      </el-form>
+
+      <template #footer>
+        <el-button :disabled="submitting" @click="dialogVisible = false">
+          {{ t('common.cancel') }}
+        </el-button>
+        <el-button type="primary" :loading="submitting" @click="handleSubmit">
+          {{ t('menus.submit') }}
+        </el-button>
+      </template>
+    </el-dialog>
+  </div>
+</template>
+
+<style scoped>
+.card-title {
+  font-weight: 600;
+  color: var(--app-text);
+}
+
+.menu-title {
+  color: var(--app-text);
+}
+
+.cell-sub {
+  color: var(--app-text-muted);
+  font-size: var(--app-font-xs);
+}
+
+.mono {
+  font-family: 'Cascadia Code', Consolas, monospace;
+}
+
+.full-width {
+  width: 100%;
+}
+</style>

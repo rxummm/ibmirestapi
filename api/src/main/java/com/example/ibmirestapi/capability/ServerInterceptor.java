@@ -1,11 +1,14 @@
 package com.example.ibmirestapi.capability;
 
+import com.example.ibmirestapi.audit.AuditEvent;
+import com.example.ibmirestapi.audit.AuditService;
 import com.example.ibmirestapi.config.ServerContext;
 import com.example.ibmirestapi.config.ServerProperties;
 import com.example.ibmirestapi.exception.ApiException;
 import com.example.ibmirestapi.exception.ErrorCode;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.slf4j.MDC;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.oauth2.jwt.Jwt;
@@ -29,11 +32,20 @@ public class ServerInterceptor implements HandlerInterceptor {
     private static final String SERVER_ID = "serverId";
 
     private final ServerProperties serverProperties;
+    private final AuditService auditService;
 
     @Override
     public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) {
         ServerContext.clear();
+        request.setAttribute("ibmiStartTime", System.currentTimeMillis());
         if (!(handler instanceof HandlerMethod)) {
+            return true;
+        }
+
+        // Administration endpoints manage the registry itself (and are guarded
+        // by @PreAuthorize); a {serverId} there is not an IBM i connection to
+        // resolve against the in-memory registry.
+        if (request.getRequestURI().startsWith("/api/v1/admin/")) {
             return true;
         }
 
@@ -61,18 +73,26 @@ public class ServerInterceptor implements HandlerInterceptor {
 
         ServerContext.set(serverId);
         request.setAttribute("ibmiServerId", serverId);
-        request.setAttribute("ibmiStartTime", System.currentTimeMillis());
         return true;
     }
 
     @Override
     public void afterCompletion(HttpServletRequest request, HttpServletResponse response, Object handler, Exception ex) {
-        Object serverId = request.getAttribute("ibmiServerId");
+        String serverId = (String) request.getAttribute("ibmiServerId");
+        Object start = request.getAttribute("ibmiStartTime");
+        long duration = start == null ? 0 : System.currentTimeMillis() - (Long) start;
+        String uri = request.getRequestURI();
+
+        if (uri.startsWith("/api/v1/")) {
+            String detail = ex == null ? null : ex.getClass().getSimpleName() + ": " + ex.getMessage();
+            auditService.record(AuditEvent.request(
+                    clientId(), serverId, request.getMethod(), uri,
+                    response.getStatus(), MDC.get("traceId"), detail, duration));
+        }
+
         if (serverId != null) {
-            long duration = System.currentTimeMillis() - (Long) request.getAttribute("ibmiStartTime");
             log.info("audit server={} method={} uri={} status={} client={} durationMs={}",
-                    serverId, request.getMethod(), request.getRequestURI(),
-                    response.getStatus(), clientId(), duration);
+                    serverId, request.getMethod(), uri, response.getStatus(), clientId(), duration);
         }
         ServerContext.clear();
     }

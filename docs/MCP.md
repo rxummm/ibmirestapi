@@ -38,6 +38,7 @@ MCP 适配器只做协议转换：每个 MCP 工具对应一个 REST 端点，�
 | 变量 | 默认值 | 说明 |
 |---|---|---|
 | `IBMI_API_URL` | `http://localhost:8080` | REST API |
+| `IBMI_TOKEN` | 无 | 短期 bearer token；设置后优先于 client credentials |
 | `IBMI_CLIENT_ID` | `ai-agent` | 调用方 |
 | `IBMI_CLIENT_SECRET` | `change-me-ai` | 生产环境用真实 secret |
 | `IBMI_SCOPE` | `ibmi.read` | 建议 AI 只读 |
@@ -52,6 +53,8 @@ MCP 适配器只做协议转换：每个 MCP 工具对应一个 REST 端点，�
 | `list_libraries` | `GET /api/v1/servers/{id}/ibmi/libraries` | `ibmi.read` | - |
 | `list_tables` | `GET /api/v1/servers/{id}/ibmi/{lib}/tables` | `ibmi.read` | - |
 | `query_table` | `GET /api/v1/servers/{id}/{lib}/{table}` | `ibmi.read` | -（表需白名单） |
+| `find_object` | `GET /api/v1/servers/{id}/ibmi/libraries` + `GET /api/v1/servers/{id}/ibmi/{lib}/tables` | `ibmi.read` | -（最多扫描 5 个库） |
+| `describe_table` | `GET /api/v1/servers/{id}/{lib}/{table}?page=0&size=1` | `ibmi.read` | -（表需白名单） |
 | `list_orders` | `GET /api/v1/servers/{id}/orders` | `orders.read` | `orders` |
 | `list_customers` | `GET /api/v1/servers/{id}/customers` | `customers.read` | `customers` |
 
@@ -130,7 +133,7 @@ MCP 适配器只做协议转换：每个 MCP 工具对应一个 REST 端点，�
 ## 6. AI 如何调用
 
 1. 客户端启动 MCP 适配器（stdio）。
-2. 适配器用 `ai-agent` 的 client 凭据向 `/api/v1/auth/token` 换 JWT，并缓存到过期前。
+2. 适配器优先使用 `IBMI_TOKEN` 注入的短期 JWT；未设置时用 `ai-agent` 的 client 凭据向 `/api/v1/auth/token` 换取 JWT，并缓存到过期前。
 3. AI 先调用 `list_servers`，得到服务器和能力。
 4. 再按需调用 `list_libraries` → `list_tables` → `query_table`，或模块工具。
 5. API 校验：JWT 签名、issuer、audience、过期、scope、服务器 ACL、模块能力、表白名单。

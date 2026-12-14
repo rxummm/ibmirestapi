@@ -2,6 +2,7 @@ package com.example.ibmirestapi.config;
 
 import com.zaxxer.hikari.HikariConfig;
 import com.zaxxer.hikari.HikariDataSource;
+import com.example.ibmirestapi.control.ControlRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.annotation.Bean;
@@ -16,8 +17,10 @@ import java.sql.Connection;
 import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 @Slf4j
 @Configuration
@@ -25,15 +28,25 @@ import java.util.Map;
 public class ServerDataSourceConfig {
 
     private final ServerProperties serverProperties;
+    private final SecurityProperties securityProperties;
+    private final ControlRepository controlRepository;
     private final List<HikariDataSource> pools = new ArrayList<>();
 
     @Bean
     @Primary
     public DataSource dataSource() {
+        controlRepository.applyTo(serverProperties, securityProperties);
+
         Map<Object, Object> targets = new LinkedHashMap<>();
+        Set<String> configured = new LinkedHashSet<>();
         for (Map.Entry<String, ServerProperties.ServerDef> entry : serverProperties.getServers().entrySet()) {
             String serverId = entry.getKey();
             ServerProperties.ServerDef def = entry.getValue();
+
+            if (!def.isMock() && (def.getHost() == null || def.getHost().isBlank())) {
+                log.warn("IBM i server {} has no host configured; skipping connection pool", serverId);
+                continue;
+            }
 
             HikariConfig config = new HikariConfig();
             config.setPoolName("ibmi-" + serverId);
@@ -43,7 +56,9 @@ public class ServerDataSourceConfig {
             config.setMaximumPoolSize(def.getPoolSize());
 
             if (!def.isMock()) {
-                // Do not fail application startup when the IBM i host is unreachable.
+                // Do not fail application startup when the IBM i host is unreachable
+                // or not configured yet.
+                config.setDriverClassName("com.ibm.as400.access.AS400JDBCDriver");
                 config.setMinimumIdle(0);
                 config.setInitializationFailTimeout(-1);
                 config.setConnectionTimeout(10_000);
@@ -57,6 +72,7 @@ public class ServerDataSourceConfig {
             }
 
             targets.put(serverId, pool);
+            configured.add(serverId);
             log.info("Registered IBM i server {} (mock={}, url={})", serverId, def.isMock(), def.resolveJdbcUrl());
         }
 
@@ -64,7 +80,7 @@ public class ServerDataSourceConfig {
             throw new IllegalStateException("No IBM i servers configured under app.servers");
         }
 
-        ServerRoutingDataSource routing = new ServerRoutingDataSource();
+        ServerRoutingDataSource routing = new ServerRoutingDataSource(configured);
         routing.setTargetDataSources(targets);
         routing.setDefaultTargetDataSource(targets.values().iterator().next());
         routing.afterPropertiesSet();

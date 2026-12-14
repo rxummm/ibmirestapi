@@ -1,7 +1,6 @@
 package com.example.ibmirestapi.module.customers;
 
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
-import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.example.ibmirestapi.capability.RequiresCapability;
 import com.example.ibmirestapi.web.ApiResponse;
 import lombok.RequiredArgsConstructor;
@@ -12,7 +11,9 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Customers module. Only available on IBM i servers that declare the
@@ -28,7 +29,7 @@ public class CustomersController {
 
     @GetMapping("/customers")
     @PreAuthorize("hasAuthority('SCOPE_customers.read')")
-    public ApiResponse<Page<Customer>> list(
+    public ApiResponse<Map<String, Object>> list(
             @PathVariable String serverId,
             @RequestParam(defaultValue = "0") long page,
             @RequestParam(defaultValue = "10") long size) {
@@ -41,8 +42,11 @@ public class CustomersController {
                 .orderByAsc("CUSTOMER_ID")
                 .last("OFFSET " + offset + " ROWS FETCH NEXT " + safeSize + " ROWS ONLY"));
 
-        Page<Customer> result = new Page<>(safePage + 1, safeSize, total);
-        result.setRecords(records);
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("content", records);
+        result.put("page", safePage);
+        result.put("size", safeSize);
+        result.put("totalElements", total);
         return ApiResponse.ok(result);
     }
 }

@@ -1,18 +1,33 @@
 package com.example.ibmirestapi.module.orders;
 
 import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
-import com.baomidou.mybatisplus.extension.plugins.pagination.Page;
 import com.example.ibmirestapi.capability.RequiresCapability;
+import com.example.ibmirestapi.exception.ApiException;
+import com.example.ibmirestapi.exception.ErrorCode;
+import com.example.ibmirestapi.service.OrdersExcelService;
 import com.example.ibmirestapi.web.ApiResponse;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.util.StringUtils;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MultipartFile;
 
+import java.io.IOException;
+import java.math.BigDecimal;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Orders module. Only available on IBM i servers that declare the
@@ -25,24 +40,149 @@ import java.util.List;
 public class OrdersController {
 
     private final OrdersMapper ordersMapper;
+    private final OrdersExcelService ordersExcelService;
 
     @GetMapping("/orders")
     @PreAuthorize("hasAuthority('SCOPE_orders.read')")
-    public ApiResponse<Page<Order>> list(
+    public ApiResponse<Map<String, Object>> list(
             @PathVariable String serverId,
             @RequestParam(defaultValue = "0") long page,
-            @RequestParam(defaultValue = "10") long size) {
+            @RequestParam(defaultValue = "10") long size,
+            @RequestParam(required = false) String status,
+            @RequestParam(required = false) Integer customerId,
+            @RequestParam(required = false) Integer orderId,
+            @RequestParam(required = false) BigDecimal minAmount,
+            @RequestParam(required = false) BigDecimal maxAmount) {
+
         long safePage = Math.max(page, 0);
         long safeSize = Math.min(Math.max(size, 1), 100);
         long offset = safePage * safeSize;
 
-        long total = ordersMapper.selectCount(null);
-        List<Order> records = ordersMapper.selectList(new QueryWrapper<Order>()
-                .orderByAsc("ORDER_ID")
-                .last("OFFSET " + offset + " ROWS FETCH NEXT " + safeSize + " ROWS ONLY"));
+        long total = ordersMapper.selectCount(filter(status, customerId, orderId, minAmount, maxAmount));
+        List<Order> records = ordersMapper.selectList(
+                filter(status, customerId, orderId, minAmount, maxAmount)
+                        .orderByAsc("ORDER_ID")
+                        .last("OFFSET " + offset + " ROWS FETCH NEXT " + safeSize + " ROWS ONLY"));
 
-        Page<Order> result = new Page<>(safePage + 1, safeSize, total);
-        result.setRecords(records);
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("content", records);
+        result.put("page", safePage);
+        result.put("size", safeSize);
+        result.put("totalElements", total);
         return ApiResponse.ok(result);
+    }
+
+    @GetMapping("/orders/cursor")
+    @PreAuthorize("hasAuthority('SCOPE_orders.read')")
+    public ApiResponse<Map<String, Object>> cursor(
+            @PathVariable String serverId,
+            @RequestParam(required = false) Integer afterOrderId,
+            @RequestParam(defaultValue = "10") long size,
+            @RequestParam(required = false) String status,
+            @RequestParam(required = false) Integer customerId,
+            @RequestParam(required = false) Integer orderId,
+            @RequestParam(required = false) BigDecimal minAmount,
+            @RequestParam(required = false) BigDecimal maxAmount) {
+
+        long safeSize = Math.min(Math.max(size, 1), 100);
+        QueryWrapper<Order> wrapper = filter(status, customerId, orderId, minAmount, maxAmount);
+        if (afterOrderId != null) {
+            wrapper.gt("ORDER_ID", afterOrderId);
+        }
+        wrapper.orderByAsc("ORDER_ID").last("FETCH NEXT " + (safeSize + 1) + " ROWS ONLY");
+
+        List<Order> rows = ordersMapper.selectList(wrapper);
+        boolean hasMore = rows.size() > safeSize;
+        if (hasMore) {
+            rows = rows.subList(0, (int) safeSize);
+        }
+        Integer nextCursor = rows.isEmpty() ? null : rows.get(rows.size() - 1).getOrderId();
+
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("content", rows);
+        result.put("size", safeSize);
+        result.put("hasMore", hasMore);
+        result.put("nextCursor", nextCursor);
+        return ApiResponse.ok(result);
+    }
+
+    @DeleteMapping("/orders/{orderId}")
+    @PreAuthorize("hasAuthority('SCOPE_orders.write')")
+    public ApiResponse<Map<String, Object>> delete(@PathVariable String serverId, @PathVariable Integer orderId) {
+        int deleted = ordersMapper.deleteById(orderId);
+        if (deleted == 0) {
+            throw new ApiException(ErrorCode.INVALID_REQUEST, "Order not found: " + orderId);
+        }
+        return ApiResponse.ok(Map.of("deleted", deleted));
+    }
+
+    @PutMapping("/orders/{orderId}")
+    @PreAuthorize("hasAuthority('SCOPE_orders.write')")
+    public ApiResponse<Order> update(@PathVariable String serverId,
+                                     @PathVariable Integer orderId,
+                                     @RequestBody Map<String, Object> body) {
+        Order order = ordersMapper.selectById(orderId);
+        if (order == null) {
+            throw new ApiException(ErrorCode.INVALID_REQUEST, "Order not found: " + orderId);
+        }
+        if (body.containsKey("status")) {
+            order.setStatus(String.valueOf(body.get("status")));
+        }
+        if (body.containsKey("amount")) {
+            order.setAmount(new BigDecimal(String.valueOf(body.get("amount"))));
+        }
+        if (body.containsKey("customerId")) {
+            order.setCustomerId(Integer.valueOf(String.valueOf(body.get("customerId"))));
+        }
+        ordersMapper.updateById(order);
+        return ApiResponse.ok(order);
+    }
+
+    @PostMapping("/orders/batch-delete")
+    @PreAuthorize("hasAuthority('SCOPE_orders.write')")
+    public ApiResponse<Map<String, Object>> batchDelete(@PathVariable String serverId,
+                                                        @RequestBody Map<String, List<Integer>> body) {
+        List<Integer> ids = body.getOrDefault("ids", List.of());
+        if (ids.isEmpty()) {
+            throw new ApiException(ErrorCode.INVALID_REQUEST, "ids is required");
+        }
+        int deleted = ordersMapper.deleteBatchIds(ids);
+        return ApiResponse.ok(Map.of("deleted", deleted));
+    }
+
+    @GetMapping("/orders/export")
+    @PreAuthorize("hasAuthority('SCOPE_orders.read')")
+    public ResponseEntity<byte[]> export(
+            @PathVariable String serverId,
+            @RequestParam(required = false) String status,
+            @RequestParam(required = false) Integer customerId,
+            @RequestParam(required = false) Integer orderId,
+            @RequestParam(required = false) BigDecimal minAmount,
+            @RequestParam(required = false) BigDecimal maxAmount) {
+        List<Order> orders = ordersMapper.selectList(
+                filter(status, customerId, orderId, minAmount, maxAmount).orderByAsc("ORDER_ID"));
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=orders.xlsx")
+                .contentType(MediaType.parseMediaType(
+                        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))
+                .body(ordersExcelService.export(orders));
+    }
+
+    @PostMapping(value = "/orders/import", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @PreAuthorize("hasAuthority('SCOPE_orders.write')")
+    public ApiResponse<Map<String, Object>> importOrders(
+            @PathVariable String serverId,
+            @RequestParam("file") MultipartFile file) throws IOException {
+        return ApiResponse.ok(ordersExcelService.importOrders(file.getInputStream()));
+    }
+
+    private QueryWrapper<Order> filter(String status, Integer customerId, Integer orderId,
+                                       BigDecimal minAmount, BigDecimal maxAmount) {        QueryWrapper<Order> wrapper = new QueryWrapper<>();
+        wrapper.eq(StringUtils.hasText(status), "STATUS", status);
+        wrapper.eq(customerId != null, "CUSTOMER_ID", customerId);
+        wrapper.eq(orderId != null, "ORDER_ID", orderId);
+        wrapper.ge(minAmount != null, "AMOUNT", minAmount);
+        wrapper.le(maxAmount != null, "AMOUNT", maxAmount);
+        return wrapper;
     }
 }

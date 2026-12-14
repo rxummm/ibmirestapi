@@ -3,7 +3,7 @@
 > 状态：初稿（方向约定）
 > 更新日期：2026-12-13
 > 适用范围：访问 IBM i (AS/400) 并对外提供 REST API 的项目
-> 相关文档：`DEPLOYMENT.md`（部署）、`MCP.md`（MCP 与 AI 调用）、`GITHUB.md`（建仓与推送）
+> 相关文档：`API_CONVENTIONS.md`（接口约定）、`ERROR_CODES.md`（错误码）、`ADD_MENU_GUIDE.md`（新增菜单指南）、`TABLE_WHITELIST.md`（表白名单）、`DEPLOYMENT.md`（部署）、`MCP.md`（MCP 与 AI 调用）、`GITHUB.md`（建仓与推送）、`ADMIN_CONSOLE.md`（管理台设计）、`WEB_UI_REFERENCE.md`（前端布局/样式/i18n 参考）、`TAGS_VIEW_SPEC.md`（标签缓存规范）、`USER_PORTAL.md`（用户门户设计）、`PAGINATION.md`（分页分析）、`FEATURE_GAP.md`（功能差距）、`CODE_REVIEW_202612141231.md`（代码审查）
 
 ---
 
@@ -39,7 +39,7 @@
 | 部署位置 | IBM i（已确认） |
 | 鉴权 | JWT（已确认） |
 | MCP | 需要（已确认） |
-| IBM i 服务器 | US400CND、US400HKD 等（可扩展，见第 10 节） |
+| IBM i 服务器 | US400CN、US400HK、US400CND、US400HKD（可扩展，见第 10 节） |
 | 测试环境 | US400CND |
 
 硬约束：
@@ -380,6 +380,7 @@ D:\AS400\
 ```
 
 - ibmirestapi 不包含业务前端；测试用 Swagger UI、curl、Postman 或自动化测试。
+- `web/` 是 API 管理员用的管理台（设计见 `docs/ADMIN_CONSOLE.md`），不是业务前端。
 - 每个消费项目自行决定是否前后端分离。
 - `api` 和 `web` 放在同一个仓库（monorepo），但**各自独立构建、独立部署**；web 只在确实需要“管理/测试控制台”时才做。
 - CI 按目录过滤（只构建有变更的子项目），互不影响。
@@ -517,6 +518,13 @@ ibmiops 前端 ──> ibmiops 后端 ──┐
 | IBM i 连接信息 | 按业务需求提供 |
 | 多服务器 | 支持：通用模块 + 按服务器启用专属模块（见第 10 节） |
 | 项目结构 | ibmirestapi 独立纯后端（api/web monorepo）；消费方独立，如测试项目 ibmiops，通过 JWT + HTTP 调用（见第 11 节） |
+| 管理台登录 | 使用 IBM i（AS400）账号验证；不检查 *SECADM，管理台仅对管理员开放 |
+| API 管理台改密 | 管理员重置他人密码，连接账号需 *SECADM |
+| ibmiops 改密 | 本人改密，需当前密码 |
+| ibmiops client ACL | 四台服务器全部授权 |
+| 管理台服务器选择 | 管理 token 覆盖全部已注册服务器，重置页可下拉切换 |
+| ibmiops 定位 | 内部测试台，上线初期内网保留 |
+| 用户门户 | 新建独立项目 `ibmiportal`（最终 C 方案：按用户/组精细菜单权限，见 `USER_PORTAL.md`） |
 
 ### 待补充
 
@@ -543,6 +551,8 @@ ibmiops 前端 ──> ibmiops 后端 ──┐
 | M6 | Spring Boot 3 迁移完成 | 待开始 |
 | M7 | MCP 适配器 | 完成（stdio，工具转调 REST） |
 | M8 | ibmiops 测试控制台（BFF + Vue） | 完成（本地 mock 联调） |
+| M9 | 管理台（AS400 登录 + 改密） | 设计中（见 `ADMIN_CONSOLE.md`） |
+| M10 | web 前端 UI 体系（主题/i18n/布局/公共组件） | P0 完成（两个前端，见 `WEB_UI_REFERENCE.md`） |
 
 ---
 
@@ -562,6 +572,57 @@ ibmiops 前端 ──> ibmiops 后端 ──┐
 - 在 IBM i 的 Java 11 上运行；
 - PASE 部署、作业与自启动；
 - Mapepire / Node.js 在 IBM i 上的 MCP 运行。
+
+---
+
+## 18. 下一步计划
+
+### 近期已完成
+
+- 多服务器 API、JWT、管理台、用户门户、MCP
+- C 方案菜单权限（`ACCESS_GRANT` 三值模型）、申请/审批/撤回/取消
+- 批量授权、keyset 游标分页、Excel 导出/导入
+- 日历管理（农历/节假日展示 + 写入 IBM i 表）
+
+### P0：上线前必须处理
+
+1. **固定 JWT RSA 密钥**：当前重启会重新生成，所有会话失效。
+2. **client secret 强制 BCrypt**：代码已兼容哈希，配置仍可明文。
+3. **登录/改密限流前移**：应用层限流为单实例内存实现，反向代理再加一层。
+4. **`*SECADM` 账号治理**：专用账号、只用于改密、凭据进密钥管理、定期轮换。
+5. **审计保留策略**：`AUDIT_LOG` 归档、清理、导出。
+6. **HTTPS + 安全响应头**：HSTS、CSP，门户 Cookie 加 `Secure`。
+7. **IBM i 部署脚本**：`start.sh`、Service Commander、日志轮转、升级回滚。
+8. **控制库备份/恢复**。
+
+### P1：功能缺口
+
+9. 管理台 Client 写操作（新建、禁用、轮换 secret、scope/ACL 编辑）。
+10. 服务器注册表 CRUD（依赖配置迁库）。
+11. 菜单定义管理（`MENU` 维护界面）。
+12. 审计详情与 traceId 联动、导出。
+13. 用户通知中心（审批结果）。
+14. 审批人名单（primary / fallback）。
+15. 门户保存筛选条件、URL 同步。
+16. 可访问性（键盘导航、aria、对比度）。
+17. MCP 改为 OAuth/短期 token；更多工具（存储过程、IFS 只读）；npm 发布。
+18. 配置迁库（`ADMIN_CONSOLE.md` 第 10 节）。
+
+### P2：工程化
+
+19. Playwright E2E（登录 → 申请 → 审批 → 菜单变化）。
+20. 基于 OpenAPI 的契约测试 / 前端客户端生成。
+21. 覆盖率报告 + 依赖漏洞扫描进 CI。
+22. Micrometer/Prometheus 指标与结构化日志。
+23. 元数据缓存、慢查询日志、连接池调优。
+24. 版本化发布（tag、CHANGELOG、Release Notes）。
+
+### 不建议现在做
+
+- **角色（Role）体系**：组 + 授权表已够用，再加角色会多一份成员关系。
+- **虚拟滚动**：单页上限 100，keyset 已解决深分页。
+- **微服务拆分**：当前单服务 + BFF 足够。
+- **自研审批流引擎**：先跑通简单审批。
 
 ---
 

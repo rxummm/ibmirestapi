@@ -11,18 +11,24 @@
 
 ## 2. 本机开发
 
+| 服务 | 目录 | 端口 | 访问 |
+|---|---|---|---|
+| REST API | `ibmirestapi/api` | 8080 | http://localhost:8080/swagger-ui/index.html |
+| BFF | `ibmiops/ibmiops-backend` | 8081 | - |
+| ibmiops 控制台 | `ibmiops/ibmiops-frontend` | 5173 | http://localhost:5173 |
+| web 管理台 | `ibmirestapi/web` | 5174 | http://localhost:5174 |
+
 ```powershell
-# API
-cd D:\AS400\ibmirestapi\api; mvn spring-boot:run
+# 后端（各一个终端）
+cd D:\AS400\ibmirestapi\api;            mvn spring-boot:run
+cd D:\AS400\ibmiops\ibmiops-backend;    mvn spring-boot:run
 
-# BFF
-cd D:\AS400\ibmiops\ibmiops-backend; mvn spring-boot:run
-
-# 前端
-cd D:\AS400\ibmiops\ibmiops-frontend; npm run dev
+# 前端（各一个终端）
+cd D:\AS400\ibmiops\ibmiops-frontend;   npm run dev
+cd D:\AS400\ibmirestapi\web;            npm run dev
 ```
 
-打开 `http://localhost:5173`。默认配置里的 IBM i 服务器是 H2 mock，不需要真实机器。
+默认配置里的 IBM i 服务器是 H2 mock，不需要真实机器。管理台登录：服务器 `US400CND`，mock 账号 `ADMIN1 / admin-pass` 或 `USER1 / user-pass`。通用测试账号 `ADMIN / 123` 在四台服务器上都可登录（正式上线前删除）。
 
 ## 3. 部署 API 到 IBM i
 
@@ -134,6 +140,36 @@ Invoke-RestMethod -Uri "http://<IBM i 主机>:8080/api/v1/servers" -Headers @{ A
 2. `ENDJOB JOB(IBMIAPI)` 停止旧作业。
 3. 替换 jar，重新 `SBMJOB`。
 4. 出问题就换回旧 jar 重启。
+
+### 3.9 脚本部署（推荐）
+
+仓库里提供了一套可直接放到 IBM i 上使用的脚本：
+
+| 文件 | 说明 |
+|---|---|
+| `api/deploy/ibmi/start.sh` | 启动（Java 11、外部配置、`-Xms/-Xmx`、日志） |
+| `api/deploy/ibmi/stop.sh` | 停止（pid + 按作业名 `ENDJOB`） |
+| `api/deploy/ibmi/upgrade.sh` | 升级（上传新 jar、停旧、备份旧 jar、启动） |
+| `api/deploy/ibmi/service-commander.yaml` | Service Commander 示例（ibmirestapi、portal-backend） |
+| `deploy/ibmi/backup-control.sh` | 控制库 `SAVOBJ` 备份 + 保留最近 N 份 |
+
+简要步骤：
+
+1. 在 IBM i 上建目录：`/home/ibmiapi/{app,config,logs,run,upload}`（`MKDIR`）。
+2. 上传 jar 到 `app/`，上传脚本到 `app/`，并 `chmod 755 *.sh`。
+3. 配置 `config/application.yml` 和 `config/env.sh`（凭据只放 env.sh，权限 600）。
+4. 启动：
+
+   ```
+   SBMJOB CMD(CALL PGM(QP2SHELL) PARM('/home/ibmiapi/app/start.sh')) +
+          JOB(IBMIAPI) JOBQ(QSYSNOMAX)
+   ```
+
+5. 升级：把新 jar 放到 `upload/`，执行 `/home/ibmiapi/app/upgrade.sh`。
+6. 控制库备份：`/home/ibmiapi/deploy/ibmi/backup-control.sh`（恢复命令见 `deploy/ibmi/README.md`）。
+
+脚本必须是 **LF 换行**；仓库 `.gitattributes` 已对 `*.sh` 设置 `eol=lf`。详细说明见
+`api/deploy/ibmi/README.md` 与 `deploy/ibmi/README.md`。
 
 ## 4. 部署 BFF 与前端
 

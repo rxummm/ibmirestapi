@@ -105,6 +105,37 @@ server.registerTool(
     run(() => client.queryTable(serverId, library, table, page, size))
 );
 
+const libraryArg = z.string().min(1).describe("Library (schema) name");
+const tableArg = z.string().min(1).describe("Table name");
+
+server.registerTool(
+  "find_object",
+  {
+    title: "Find IBM i object",
+    description:
+      "Read-only (requires ibmi.read). Search library and table names for a term (case-insensitive) on one server. " +
+      "Lists libraries first, then reads tables only for matching libraries, scanning at most 5 libraries. " +
+      "When no library name matches, the first 5 libraries are scanned so table-name searches still work.",
+    inputSchema: {
+      server: serverArg,
+      term: z.string().min(1).describe("Name fragment to search for, e.g. ORDERS or CUST")
+    }
+  },
+  async ({ server: serverId, term }) => run(() => client.findObject(serverId, term))
+);
+
+server.registerTool(
+  "describe_table",
+  {
+    title: "Describe table",
+    description:
+      "Read-only (requires ibmi.read). Return the column names and total row count of one allow-listed table " +
+      "by reading a single row (query_table with page=0, size=1). Tables must be in the API allow-list.",
+    inputSchema: { server: serverArg, library: libraryArg, table: tableArg }
+  },
+  async ({ server: serverId, library, table }) => run(() => client.describeTable(serverId, library, table))
+);
+
 server.registerTool(
   "list_orders",
   {
@@ -128,7 +159,8 @@ server.registerTool(
 async function main() {
   const transport = new StdioServerTransport();
   await server.connect(transport);
-  console.error(`ibmi-rest-mcp connected (API ${config.apiUrl}, scope ${config.scope})`);
+  const auth = config.token ? "bearer token" : "client credentials";
+  console.error(`ibmi-rest-mcp connected (API ${config.apiUrl}, scope ${config.scope}, auth ${auth})`);
 }
 
 main().catch((error) => {

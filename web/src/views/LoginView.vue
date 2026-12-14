@@ -1,0 +1,279 @@
+<script setup>
+import { computed, onMounted, reactive, ref } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { useI18n } from 'vue-i18n'
+import { ElMessage } from 'element-plus'
+import { Lock, Monitor, User } from '@element-plus/icons-vue'
+import { useAuthStore } from '../stores/auth'
+import { fetchAuthServers } from '../api/auth'
+import { setLocale } from '../i18n'
+import ServerSelect from '../components/ServerSelect.vue'
+
+const auth = useAuthStore()
+const route = useRoute()
+const router = useRouter()
+const { t, locale } = useI18n()
+
+const formRef = ref()
+const submitting = ref(false)
+const servers = ref([])
+const serversLoading = ref(false)
+const serversError = ref('')
+
+const form = reactive({
+  serverId: '',
+  username: '',
+  password: '',
+})
+
+const rules = computed(() => ({
+  serverId: [{ required: true, message: t('validation.serverRequired'), trigger: 'change' }],
+  username: [{ required: true, message: t('validation.usernameRequired'), trigger: 'blur' }],
+  password: [{ required: true, message: t('validation.passwordRequired'), trigger: 'blur' }],
+}))
+
+function redirectTarget() {
+  const redirect = route.query.redirect
+  if (typeof redirect === 'string' && redirect.startsWith('/')) {
+    return redirect
+  }
+  return { name: 'servers' }
+}
+
+function toggleLocale() {
+  setLocale(locale.value === 'en-US' ? 'zh-CN' : 'en-US')
+}
+
+async function loadServers() {
+  serversLoading.value = true
+  serversError.value = ''
+  try {
+    servers.value = await fetchAuthServers()
+    if (servers.value.length === 1) {
+      form.serverId = servers.value[0].serverId
+    }
+  } catch {
+    servers.value = []
+    serversError.value = t('login.fetchServersFailed')
+  } finally {
+    serversLoading.value = false
+  }
+}
+
+async function handleSubmit() {
+  if (!formRef.value) return
+  const valid = await formRef.value.validate().catch(() => false)
+  if (!valid) return
+
+  submitting.value = true
+  try {
+    await auth.login({
+      serverId: form.serverId,
+      username: form.username.trim(),
+      password: form.password,
+    })
+    ElMessage.success(t('login.success'))
+    router.replace(redirectTarget())
+  } catch {
+    // 错误提示由 Axios 拦截器统一用 ElMessage 展示后端 message
+  } finally {
+    submitting.value = false
+  }
+}
+
+onMounted(loadServers)
+</script>
+
+<template>
+  <div class="login-page">
+    <div class="login-locale">
+      <el-button size="small" round @click="toggleLocale">
+        {{ locale === 'en-US' ? '中文' : 'English' }}
+      </el-button>
+    </div>
+
+    <el-card class="login-card" shadow="never">
+      <div class="login-head">
+        <span class="login-brand__mark">i</span>
+        <h1 class="login-title">{{ t('common.appName') }}</h1>
+        <p class="login-subtitle">{{ t('login.subtitle') }}</p>
+      </div>
+
+      <el-alert
+        v-if="serversError"
+        :title="serversError"
+        type="warning"
+        show-icon
+        :closable="false"
+        class="login-alert"
+      >
+        <template #default>
+          <el-button link type="primary" @click="loadServers">
+            {{ t('common.reload') }}
+          </el-button>
+        </template>
+      </el-alert>
+
+      <el-form
+        ref="formRef"
+        class="login-form"
+        :model="form"
+        :rules="rules"
+        label-position="top"
+        hide-required-asterisk
+        @submit.prevent="handleSubmit"
+      >
+        <el-form-item prop="serverId">
+          <template #label>
+            <span class="field-title">
+              <el-icon><Monitor /></el-icon>{{ t('login.server') }}
+            </span>
+          </template>
+          <ServerSelect
+            v-model="form.serverId"
+            :options="servers"
+            :loading="serversLoading"
+            :placeholder="t('login.serverPlaceholder')"
+          />
+        </el-form-item>
+
+        <el-form-item prop="username">
+          <template #label>
+            <span class="field-title">
+              <el-icon><User /></el-icon>{{ t('login.username') }}
+            </span>
+          </template>
+          <el-input
+            v-model="form.username"
+            :placeholder="t('login.usernamePlaceholder')"
+            autocomplete="username"
+            :disabled="submitting"
+          />
+        </el-form-item>
+
+        <el-form-item prop="password">
+          <template #label>
+            <span class="field-title">
+              <el-icon><Lock /></el-icon>{{ t('login.password') }}
+            </span>
+          </template>
+          <el-input
+            v-model="form.password"
+            type="password"
+            show-password
+            :placeholder="t('login.passwordPlaceholder')"
+            autocomplete="current-password"
+            :disabled="submitting"
+            @keyup.enter="handleSubmit"
+          />
+        </el-form-item>
+
+        <el-button
+          type="primary"
+          native-type="submit"
+          :loading="submitting"
+          class="login-submit"
+        >
+          {{ t('login.submit') }}
+        </el-button>
+      </el-form>
+
+      <p class="login-footer">{{ t('login.footer') }}</p>
+    </el-card>
+  </div>
+</template>
+
+<style scoped>
+.login-page {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 100vh;
+  padding: 24px;
+  overflow: hidden;
+  background-color: var(--app-bg);
+  background-image:
+    radial-gradient(circle at 15% 20%, var(--app-primary-soft), transparent 42%),
+    radial-gradient(circle at 85% 75%, var(--app-primary-soft), transparent 38%),
+    linear-gradient(var(--app-border-light) 1px, transparent 1px),
+    linear-gradient(90deg, var(--app-border-light) 1px, transparent 1px);
+  background-size: 100% 100%, 100% 100%, 44px 44px, 44px 44px;
+}
+
+.login-locale {
+  position: absolute;
+  top: 20px;
+  right: 24px;
+}
+
+.login-card {
+  position: relative;
+  width: 420px;
+  max-width: 100%;
+  border-radius: var(--app-radius-lg);
+  background: var(--app-card-bg);
+  box-shadow: var(--app-shadow-md);
+}
+
+.login-head {
+  margin-bottom: 20px;
+  text-align: center;
+}
+
+.login-brand__mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border-radius: var(--app-radius-lg);
+  background: var(--app-primary);
+  color: var(--app-text-on-primary);
+  font-size: var(--app-font-xl);
+  font-weight: 700;
+}
+
+.login-title {
+  margin: 12px 0 6px;
+  color: var(--app-text);
+  font-size: var(--app-font-hero);
+  font-weight: 700;
+}
+
+.login-subtitle {
+  margin: 0;
+  color: var(--app-text-muted);
+  font-size: var(--app-font-sm);
+}
+
+.login-alert {
+  margin-bottom: 12px;
+}
+
+.field-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--app-text);
+  font-weight: 600;
+}
+
+.required {
+  color: var(--el-color-danger);
+  font-weight: 700;
+}
+
+.login-submit {
+  width: 100%;
+  margin-top: 4px;
+}
+
+.login-footer {
+  margin: 14px 0 0;
+  color: var(--app-text-muted);
+  font-size: var(--app-font-xs);
+  line-height: 1.6;
+  text-align: center;
+}
+</style>

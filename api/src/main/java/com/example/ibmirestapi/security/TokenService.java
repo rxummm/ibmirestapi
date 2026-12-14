@@ -16,8 +16,11 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Collection;
+import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 
@@ -40,23 +43,29 @@ public class TokenService {
         }
 
         Set<String> scopes = resolveScopes(client, requestedScope);
-        Instant now = Instant.now();
         Duration ttl = securityProperties.getJwt().getTtl();
+        String token = encodeToken(clientId, scopes, client.getServers(), ttl, Collections.emptyMap());
+        return new TokenResponse(token, "Bearer", ttl.toSeconds(), String.join(" ", scopes));
+    }
 
-        JwtClaimsSet claims = JwtClaimsSet.builder()
+    /**
+     * Issues a signed JWT for any subject (used by service and admin tokens).
+     */
+    public String encodeToken(String subject, Collection<String> scopes, Collection<String> servers,
+                              Duration ttl, Map<String, Object> extraClaims) {
+        Instant now = Instant.now();
+        JwtClaimsSet.Builder builder = JwtClaimsSet.builder()
                 .issuer(securityProperties.getJwt().getIssuer())
                 .audience(List.of(securityProperties.getJwt().getAudience()))
-                .subject(clientId)
+                .subject(subject)
                 .issuedAt(now)
                 .expiresAt(now.plus(ttl))
                 .id(UUID.randomUUID().toString())
                 .claim("scope", String.join(" ", scopes))
-                .claim("servers", client.getServers())
-                .build();
-
+                .claim("servers", servers);
+        extraClaims.forEach(builder::claim);
         JwsHeader header = JwsHeader.with(SignatureAlgorithm.RS256).build();
-        String token = jwtEncoder.encode(JwtEncoderParameters.from(header, claims)).getTokenValue();
-        return new TokenResponse(token, "Bearer", ttl.toSeconds(), String.join(" ", scopes));
+        return jwtEncoder.encode(JwtEncoderParameters.from(header, builder.build())).getTokenValue();
     }
 
     private Set<String> resolveScopes(SecurityProperties.ClientDef client, String requested) {

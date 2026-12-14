@@ -21,19 +21,69 @@ management:
   endpoints:
     web:
       exposure:
-        include: health,info
+        include: health,info,metrics,prometheus
+  metrics:
+    export:
+      prometheus:
+        enabled: true
 
 app:
+  auth:
+    mock: true
+    mock-users:
+      ADMIN1: admin-pass
+      USER1: user-pass
+      USER2: user2-pass
+      USER3: user3-pass
+      USER4: user4-pass
+      USER5: user5-pass
+      QSECOFR: qsecofr-pass
+      # 通用测试账户（仅本地/测试环境，正式上线前删除）
+      ADMIN: "123"
+    user-groups:
+      USER1: [GRPUSER]
+      ADMIN: [GRPADMIN]
+    write-groups: [GRPADMIN]
+
+  admin:
+    jwt-ttl: 15m
+    allow-privileged-target-reset: false
+    revoke-ban-days: 90
+    reset-accounts:
+      US400CND:
+        username: ${US400CND_SECADM_USER:}
+        password: ${US400CND_SECADM_PASS:}
+      US400HKD:
+        username: ${US400HKD_SECADM_USER:}
+        password: ${US400HKD_SECADM_PASS:}
+      US400CN:
+        username: ${US400CN_SECADM_USER:}
+        password: ${US400CN_SECADM_PASS:}
+      US400HK:
+        username: ${US400HK_SECADM_USER:}
+        password: ${US400HK_SECADM_PASS:}
+
+  audit:
+    enabled: true
+    jdbc-url: "jdbc:h2:mem:audit;MODE=DB2;DB_CLOSE_DELAY=-1;DATABASE_TO_UPPER=TRUE"
+    username: sa
+    password: ""
+    pool-size: 2
+
   security:
+    # true: refuse to start when placeholder client secrets or an ephemeral JWT key would be used.
+    strict: ${APP_SECURITY_STRICT:false}
     jwt:
       issuer: ibmirestapi
       audience: ibmi-api
       ttl: 30m
+      rsa-private-key: ${JWT_RSA_PRIVATE_KEY:}
+      rsa-public-key: ${JWT_RSA_PUBLIC_KEY:}
     clients:
       - id: ibmiops
         secret: ${IBMI_CLIENT_IOPS_SECRET:change-me-iops}
-        scopes: [ibmi.read, orders.read, customers.read]
-        servers: [US400CND, US400HKD]
+        scopes: [ibmi.read, orders.read, orders.write, customers.read, calendar.read, calendar.write]
+        servers: [US400CND, US400HKD, US400CN, US400HK]
       - id: ai-agent
         secret: ${IBMI_CLIENT_AI_SECRET:change-me-ai}
         scopes: [ibmi.read]
@@ -47,7 +97,7 @@ app:
     US400CND:
       description: IBM i server US400CND (mock)
       default-library: ORDERLIB
-      capabilities: [core, orders]
+      capabilities: [core, orders, calendar]
       allowed-tables: [ORDERLIB.ORDERS]
       mock: true
       jdbc-url: "jdbc:h2:mem:US400CND;MODE=DB2;DB_CLOSE_DELAY=-1;DATABASE_TO_UPPER=TRUE"
@@ -66,6 +116,28 @@ app:
       password: ""
       pool-size: 3
 
+    US400CN:
+      description: IBM i server US400CN (mock)
+      default-library: CNLIB
+      capabilities: [core]
+      allowed-tables: [CNLIB.TEST_DATA]
+      mock: true
+      jdbc-url: "jdbc:h2:mem:US400CN;MODE=DB2;DB_CLOSE_DELAY=-1;DATABASE_TO_UPPER=TRUE"
+      username: sa
+      password: ""
+      pool-size: 3
+
+    US400HK:
+      description: IBM i server US400HK (mock)
+      default-library: HKLIB
+      capabilities: [core]
+      allowed-tables: [HKLIB.TEST_DATA]
+      mock: true
+      jdbc-url: "jdbc:h2:mem:US400HK;MODE=DB2;DB_CLOSE_DELAY=-1;DATABASE_TO_UPPER=TRUE"
+      username: sa
+      password: ""
+      pool-size: 3
+
 logging:
   level:
-    com.example.ibmirestapi: INFO
+    "[com.example.ibmirestapi]": INFO
