@@ -7,11 +7,14 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 
 import java.util.Map;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.hasItems;
@@ -34,6 +37,9 @@ class UserPortalIntegrationTest {
 
     @Autowired
     private IbmAuthenticator ibmAuthenticator;
+
+    @Autowired
+    private JwtDecoder jwtDecoder;
 
     @Test
     void loginRequiresValidIbmCredentials() throws Exception {
@@ -136,6 +142,61 @@ class UserPortalIntegrationTest {
     void menusRequireLogin() throws Exception {
         mockMvc.perform(get("/api/v1/user/menus"))
                 .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void refreshReissuesTokenWithSameSubjectAndNewJti() throws Exception {
+        String token = userLogin("US400CND", "ADMIN", "123");
+        Jwt before = jwtDecoder.decode(token);
+
+        MvcResult result = mockMvc.perform(post("/api/v1/user/auth/refresh")
+                        .header("Authorization", bearer(token)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.accessToken").isNotEmpty())
+                .andExpect(jsonPath("$.tokenType").value("Bearer"))
+                .andExpect(jsonPath("$.expiresIn").value(1800))
+                .andExpect(jsonPath("$.username").value("ADMIN"))
+                .andExpect(jsonPath("$.serverId").value("US400CND"))
+                .andExpect(jsonPath("$.permissions").isArray())
+                .andReturn();
+
+        String refreshed = objectMapper.readTree(result.getResponse().getContentAsString())
+                .get("accessToken").asText();
+        Jwt after = jwtDecoder.decode(refreshed);
+
+        assertThat(after.getSubject()).isEqualTo(before.getSubject());
+        assertThat(after.getId()).isNotEqualTo(before.getId());
+        assertThat(after.getClaimAsString("type")).isEqualTo("user");
+        assertThat(after.getClaimAsStringList("permissions")).isNotEmpty();
+    }
+
+    @Test
+    void refreshRequiresToken() throws Exception {
+        mockMvc.perform(post("/api/v1/user/auth/refresh"))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void adminTokenCannotRefreshUserSession() throws Exception {
+        String adminToken = adminLogin("US400CND", "ADMIN", "123");
+
+        mockMvc.perform(post("/api/v1/user/auth/refresh")
+                        .header("Authorization", bearer(adminToken)))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.code").value("UNAUTHORIZED"));
+    }
+
+    private String adminLogin(String serverId, String user, String password) throws Exception {
+        MvcResult result = mockMvc.perform(post("/api/v1/admin/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "serverId", serverId,
+                                "username", user,
+                                "password", password))))
+                .andExpect(status().isOk())
+                .andReturn();
+        return objectMapper.readTree(result.getResponse().getContentAsString())
+                .get("accessToken").asText();
     }
 
     private String userLogin(String serverId, String user, String password) throws Exception {

@@ -30,11 +30,41 @@ npx ibmirestapi-mcp
 | 变量 | 默认值 | 说明 |
 |---|---|---|
 | `IBMI_API_URL` | `http://localhost:8080` | REST API 地址 |
-| `IBMI_TOKEN` | 无 | 短期 bearer token；设置后优先于 client credentials |
-| `IBMI_CLIENT_ID` | `ai-agent` | 调用方 client id |
-| `IBMI_CLIENT_SECRET` | `change-me-ai` | client secret（生产用环境变量注入） |
-| `IBMI_SCOPE` | `ibmi.read` | 申请的 scope（仅 client credentials 方式使用） |
+| `IBMI_TOKEN` | 无 | 静态 bearer token；设置后优先级最高，不做自动刷新 |
+| `IBMI_OAUTH_TOKEN_URL` | `${IBMI_API_URL}/api/v1/auth/token` | OAuth 2.0 token 端点 |
+| `IBMI_OAUTH_CLIENT_ID` | `IBMI_CLIENT_ID`，否则 `ai-agent` | OAuth client id |
+| `IBMI_OAUTH_CLIENT_SECRET` | `IBMI_CLIENT_SECRET`，否则 `change-me-ai` | OAuth client secret（生产用环境变量注入） |
+| `IBMI_OAUTH_SCOPE` | `IBMI_SCOPE`，否则 `ibmi.read` | 申请的 scope |
+| `IBMI_OAUTH_REFRESH_TOKEN` | 无 | 可选 refresh token；设置后使用 `refresh_token` grant |
+| `IBMI_CLIENT_ID` | `ai-agent` | 兼容旧变量，`IBMI_OAUTH_CLIENT_ID` 优先 |
+| `IBMI_CLIENT_SECRET` | `change-me-ai` | 兼容旧变量，`IBMI_OAUTH_CLIENT_SECRET` 优先 |
+| `IBMI_SCOPE` | `ibmi.read` | 兼容旧变量，`IBMI_OAUTH_SCOPE` 优先 |
 | `IBMI_TIMEOUT_MS` | `15000` | 单次请求超时 |
+
+## 认证方式与优先级
+
+适配器按以下顺序选择认证方式：
+
+1. **`IBMI_TOKEN`（静态 token）**：直接原样使用，不换 token、不自动刷新；过期后需要重新注入并重启客户端。
+2. **`refresh_token` grant**：设置了 `IBMI_OAUTH_REFRESH_TOKEN` 时使用。
+3. **`client_credentials` grant**：默认方式，用 client id/secret 换 token。
+
+token 请求以 `application/x-www-form-urlencoded` POST 到 `IBMI_OAUTH_TOKEN_URL`，`access_token` 只保存在内存中，并在过期前 60 秒内复用缓存。上游 API 返回 401 时会丢弃缓存并重试一次。
+
+## 如何用 refresh token
+
+```powershell
+$env:IBMI_API_URL = "http://localhost:8080"
+$env:IBMI_OAUTH_TOKEN_URL = "$env:IBMI_API_URL/api/v1/auth/token"
+$env:IBMI_OAUTH_CLIENT_ID = "ai-agent"
+$env:IBMI_OAUTH_CLIENT_SECRET = "change-me-ai"
+$env:IBMI_OAUTH_REFRESH_TOKEN = "<refresh token>"
+node src/index.js
+```
+
+`IBMI_OAUTH_TOKEN_URL` 指向的端点必须支持 `refresh_token` grant；内置 `ibmirestapi` 的 `/api/v1/auth/token` 目前只实现了 `client_credentials`，refresh token 需要兼容的 OAuth 服务端。服务端返回新的 `refresh_token` 时会在内存中替换旧的。
+
+未实现交互式 OAuth 授权码（authorization code）流程：stdio MCP server 没有浏览器回调场景，使用静态 token、refresh token 或 client credentials 即可。
 
 ## 如何用短期 token 代替长期 secret
 
@@ -85,10 +115,14 @@ node src/index.js
 # 直接启动（stdio，通常由 AI 客户端拉起）
 node src/index.js
 
+# 单元测试（token 获取/缓存/刷新，无需网络或运行中的 API）
+npm test
+
 # 语法检查
 node --check src/index.js
 node --check src/ibmiClient.js
 node --check src/config.js
+node --check src/tokenProvider.js
 
 # 冒烟测试（需要 API 已在 8080 运行）
 node test/smoke.mjs
@@ -103,6 +137,7 @@ node test/smoke.mjs
 node --check src/index.js
 node --check src/ibmiClient.js
 node --check src/config.js
+node --check src/tokenProvider.js
 
 # 2. 查看会打进 tarball 的文件（应只包含 src/ 与 README/package.json 等）
 npm pack --dry-run

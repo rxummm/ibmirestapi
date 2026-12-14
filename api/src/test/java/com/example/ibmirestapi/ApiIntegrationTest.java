@@ -119,6 +119,46 @@ class ApiIntegrationTest {
     }
 
     @Test
+    void genericQuerySortsByWhitelistedColumn() throws Exception {
+        String token = token("ibmiops", "change-me-iops", "ibmi.read");
+
+        mockMvc.perform(get("/api/v1/servers/US400CND/ORDERLIB/ORDERS?page=0&size=4&sort=CUSTOMER_ID")
+                        .header("Authorization", bearer(token)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.rows[0][1]").value(501))
+                .andExpect(jsonPath("$.data.rows[1][1]").value(501))
+                .andExpect(jsonPath("$.data.rows[2][1]").value(502))
+                .andExpect(jsonPath("$.data.rows[3][1]").value(503));
+
+        // No sort: defaults to the first column (ORDER_ID).
+        mockMvc.perform(get("/api/v1/servers/US400CND/ORDERLIB/ORDERS?page=0&size=2")
+                        .header("Authorization", bearer(token)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.rows[0][0]").value(1001))
+                .andExpect(jsonPath("$.data.rows[1][0]").value(1002));
+    }
+
+    @Test
+    void genericQueryRejectsUnknownSortAndInvalidPaging() throws Exception {
+        String token = token("ibmiops", "change-me-iops", "ibmi.read");
+
+        mockMvc.perform(get("/api/v1/servers/US400CND/ORDERLIB/ORDERS?sort=NO_SUCH_COLUMN")
+                        .header("Authorization", bearer(token)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
+
+        mockMvc.perform(get("/api/v1/servers/US400CND/ORDERLIB/ORDERS?size=101")
+                        .header("Authorization", bearer(token)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
+
+        mockMvc.perform(get("/api/v1/servers/US400CND/ORDERLIB/ORDERS?page=-1")
+                        .header("Authorization", bearer(token)))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("INVALID_REQUEST"));
+    }
+
+    @Test
     void modulesAreServerSpecific() throws Exception {
         String token = token("ibmiops", "change-me-iops", "orders.read customers.read");
 

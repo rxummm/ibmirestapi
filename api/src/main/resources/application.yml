@@ -6,6 +6,10 @@ spring:
     name: ibmirestapi
   jackson:
     default-property-inclusion: non_null
+  servlet:
+    multipart:
+      max-file-size: 10MB
+      max-request-size: 12MB
 
 mybatis-plus:
   configuration:
@@ -14,8 +18,10 @@ mybatis-plus:
 springdoc:
   api-docs:
     path: /v3/api-docs
+    enabled: ${SWAGGER_ENABLED:true}
   swagger-ui:
     path: /swagger-ui.html
+    enabled: ${SWAGGER_ENABLED:true}
 
 management:
   endpoints:
@@ -69,6 +75,16 @@ app:
     username: sa
     password: ""
     pool-size: 2
+    # 保留天数；0 表示不清理。大于 0 时启动及每天定时清理过期审计记录。
+    retention-days: ${AUDIT_RETENTION_DAYS:0}
+
+  control:
+    # 控制库：服务器/client/菜单/授权/申请/审批人/通知/限流等平台数据。
+    # 开发默认与审计库同一个 H2；生产指向 Db2 for i 库，并在 JDBC URL 中设置 currentSchema。
+    jdbc-url: ${CONTROL_DB_URL:jdbc:h2:mem:audit;MODE=DB2;DB_CLOSE_DELAY=-1;DATABASE_TO_UPPER=TRUE}
+    username: ${CONTROL_DB_USER:sa}
+    password: ${CONTROL_DB_PASS:}
+    pool-size: 2
 
   security:
     # true: refuse to start when placeholder client secrets or an ephemeral JWT key would be used.
@@ -92,6 +108,10 @@ app:
         secret: ${IBMI_CLIENT_CND_SECRET:change-me-cnd}
         scopes: [ibmi.read]
         servers: [US400CND]
+
+  cors:
+    # 逗号分隔；为空表示只允许同源（开发用 Vite 代理）
+    allowed-origins: []
 
   servers:
     US400CND:

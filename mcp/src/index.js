@@ -159,7 +159,11 @@ server.registerTool(
 async function main() {
   const transport = new StdioServerTransport();
   await server.connect(transport);
-  const auth = config.token ? "bearer token" : "client credentials";
+  const auth = config.token
+    ? "bearer token"
+    : config.refreshToken
+      ? "refresh token"
+      : "client credentials";
   console.error(`ibmi-rest-mcp connected (API ${config.apiUrl}, scope ${config.scope}, auth ${auth})`);
 }
 

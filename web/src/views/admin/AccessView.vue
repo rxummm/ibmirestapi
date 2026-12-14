@@ -409,6 +409,7 @@ onMounted(() => {
       <el-select
         v-model="filters.subjectType"
         :placeholder="t('access.filterSubjectType')"
+        :aria-label="t('access.filterSubjectType')"
         clearable
       >
         <el-option
@@ -421,9 +422,15 @@ onMounted(() => {
       <el-input
         v-model="filters.subjectId"
         :placeholder="t('access.filterSubjectId')"
+        :aria-label="t('access.filterSubjectId')"
         clearable
       />
-      <el-input v-model="filters.menuKey" :placeholder="t('access.filterMenuKey')" clearable />
+      <el-input
+        v-model="filters.menuKey"
+        :placeholder="t('access.filterMenuKey')"
+        :aria-label="t('access.filterMenuKey')"
+        clearable
+      />
       <el-button :icon="RefreshLeft" @click="resetFilters">
         {{ t('common.reset') }}
       </el-button>

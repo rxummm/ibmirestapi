@@ -70,6 +70,7 @@ CREATE TABLE MENU (
   ICON       VARCHAR(40),
   SORT_NO    INT          DEFAULT 0,
   ZONE       VARCHAR(16)  DEFAULT 'WORK',
+  MENU_TYPE  VARCHAR(16)  DEFAULT 'MENU',
   ENABLED    CHAR(1)      DEFAULT 'Y',
   PRIMARY KEY (MENU_KEY)
 );
@@ -136,22 +137,8 @@ CREATE TABLE NOTIFICATION (
 );
 
 -- ============================================================
--- 4. 审计日志（应用启动时也会自动创建）
+-- 4. 审计日志由 AuditService 在审计库中自动创建（此处不再重复）
 -- ============================================================
-CREATE TABLE AUDIT_LOG (
-  ID          VARCHAR(36)  NOT NULL,
-  EVENT_TIME  TIMESTAMP    NOT NULL,
-  EVENT_TYPE  VARCHAR(40)  NOT NULL,
-  CLIENT_ID   VARCHAR(80),
-  SERVER_ID   VARCHAR(20),
-  METHOD      VARCHAR(10),
-  URI         VARCHAR(255),
-  STATUS      INT,
-  TRACE_ID    VARCHAR(64),
-  DETAIL      VARCHAR(500),
-  DURATION_MS BIGINT,
-  PRIMARY KEY (ID)
-);
 
 -- ============================================================
 -- 5. 登录失败限流（多节点共享；应用不可用时回退到内存实现）
@@ -185,3 +172,4 @@ CREATE INDEX IDX_LOGIN_ATTEMPT ON LOGIN_ATTEMPT (SUBJECT, ATTEMPT_TIME);
 -- 7. 增量迁移（对已存在的表执行；新库执行会报“列已存在”，可忽略）
 -- ============================================================
 ALTER TABLE ACCESS_REQUEST ADD COLUMN REQUEST_TYPE VARCHAR(16) DEFAULT 'GRANT';
+ALTER TABLE MENU ADD COLUMN MENU_TYPE VARCHAR(16) DEFAULT 'MENU';

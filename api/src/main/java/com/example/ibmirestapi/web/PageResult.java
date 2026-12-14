@@ -11,7 +11,7 @@ public class PageResult {
 
     private List<String> columns;
     private List<List<Object>> rows;
-    private int page;
-    private int size;
+    private long page;
+    private long size;
     private long totalElements;
 }

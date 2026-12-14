@@ -172,12 +172,14 @@ onMounted(() => {
       <el-input
         v-model="filters.client"
         :placeholder="t('audit.filterClient')"
+        :aria-label="t('audit.filterClient')"
         clearable
         @keyup.enter="handleSearch"
       />
       <el-select
         v-model="filters.server"
         :placeholder="t('audit.filterServer')"
+        :aria-label="t('audit.filterServer')"
         clearable
         filterable
       >
@@ -194,11 +196,13 @@ onMounted(() => {
         :min="100"
         :max="599"
         :placeholder="t('audit.filterStatus')"
+        :aria-label="t('audit.filterStatus')"
         class="status-filter"
       />
       <el-input
         v-model="filters.traceId"
         :placeholder="t('audit.filterTraceId')"
+        :aria-label="t('audit.filterTraceId')"
         clearable
         @keyup.enter="handleSearch"
       />

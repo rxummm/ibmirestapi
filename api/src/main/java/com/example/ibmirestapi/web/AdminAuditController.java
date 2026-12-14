@@ -47,7 +47,8 @@ public class AdminAuditController {
             @RequestParam(required = false) String server,
             @RequestParam(required = false) Integer status,
             @RequestParam(required = false) String traceId) {
-        List<Map<String, Object>> rows = auditService.export(client, server, status, traceId);
+        AuditService.ExportResult export = auditService.export(client, server, status, traceId);
+        List<Map<String, Object>> rows = export.getRows();
 
         StringBuilder csv = new StringBuilder(CSV_HEADER).append('\n');
         for (Map<String, Object> row : rows) {
@@ -61,6 +62,8 @@ public class AdminAuditController {
         return ResponseEntity.ok()
                 .contentType(new MediaType("text", "csv", StandardCharsets.UTF_8))
                 .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"audit-export.csv\"")
+                .header("X-Audit-Truncated", Boolean.toString(export.isTruncated()))
+                .header("X-Audit-Total", Long.toString(export.getTotal()))
                 .body(csv.toString().getBytes(StandardCharsets.UTF_8));
     }
 

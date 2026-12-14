@@ -48,17 +48,38 @@ public class ControlSchemaService {
 
     private void seedDefaultMenus() {
         Long count = controlJdbcTemplate.queryForObject("SELECT COUNT(*) FROM MENU", Long.class);
+        if (count == null || count == 0) {
+            String insert = "INSERT INTO MENU (MENU_KEY, PARENT_KEY, TITLE_KEY, PATH, ICON, SORT_NO, ZONE, ENABLED)"
+                    + " VALUES (?, NULL, ?, ?, ?, ?, 'WORK', 'Y')";
+            controlJdbcTemplate.update(insert, "core.home", "menu.home", "/", "Home", 10);
+            controlJdbcTemplate.update(insert, "core.data", "menu.data", "/data", "Folder", 20);
+            controlJdbcTemplate.update(insert, "core.query", "menu.query", "/query", "Search", 30);
+            controlJdbcTemplate.update(insert, "orders.list", "menu.orders", "/orders", "Tickets", 40);
+            controlJdbcTemplate.update(insert, "customers.list", "menu.customers", "/customers", "User", 50);
+            controlJdbcTemplate.update(insert, "calendar.manage", "menu.calendar", "/calendar", "Calendar", 60);
+            log.info("Seeded default menu rows");
+        }
+
+        // Idempotent: existing control databases also get new ACTION permissions.
+        ensureActionPermission("orders.edit", "orders.list", "orders.action.edit", "Edit", 41);
+        ensureActionPermission("orders.delete", "orders.list", "orders.action.delete", "Delete", 42);
+        ensureActionPermission("orders.export", "orders.list", "orders.action.export", "Download", 43);
+        ensureActionPermission("orders.import", "orders.list", "orders.action.import", "Upload", 44);
+        ensureActionPermission("calendar.sync", "calendar.manage", "calendar.action.sync", "Refresh", 61);
+        ensureActionPermission("calendar.event", "calendar.manage", "calendar.action.event", "Edit", 62);
+    }
+
+    private void ensureActionPermission(String menuKey, String parentKey, String titleKey,
+                                        String icon, int sortNo) {
+        Long count = controlJdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM MENU WHERE MENU_KEY = ?", Long.class, menuKey);
         if (count != null && count > 0) {
             return;
         }
-        String insert = "INSERT INTO MENU (MENU_KEY, PARENT_KEY, TITLE_KEY, PATH, ICON, SORT_NO, ZONE, ENABLED)"
-                + " VALUES (?, NULL, ?, ?, ?, ?, 'WORK', 'Y')";
-        controlJdbcTemplate.update(insert, "core.home", "menu.home", "/", "Home", 10);
-        controlJdbcTemplate.update(insert, "core.data", "menu.data", "/data", "Folder", 20);
-        controlJdbcTemplate.update(insert, "core.query", "menu.query", "/query", "Search", 30);
-        controlJdbcTemplate.update(insert, "orders.list", "menu.orders", "/orders", "Tickets", 40);
-        controlJdbcTemplate.update(insert, "customers.list", "menu.customers", "/customers", "User", 50);
-        controlJdbcTemplate.update(insert, "calendar.manage", "menu.calendar", "/calendar", "Calendar", 60);
-        log.info("Seeded default menu rows");
+        controlJdbcTemplate.update(
+                "INSERT INTO MENU (MENU_KEY, PARENT_KEY, TITLE_KEY, ICON, SORT_NO, ZONE, ENABLED, MENU_TYPE)"
+                        + " VALUES (?, ?, ?, ?, ?, 'WORK', 'Y', 'ACTION')",
+                menuKey, parentKey, titleKey, icon, sortNo);
+        log.info("Seeded action permission {}", menuKey);
     }
 }

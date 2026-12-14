@@ -605,12 +605,12 @@ ibmiops 前端 ──> ibmiops 后端 ──┐
 14. 审批人名单（primary / fallback）。
 15. 门户保存筛选条件、URL 同步。
 16. 可访问性（键盘导航、aria、对比度）。
-17. MCP 改为 OAuth/短期 token；更多工具（存储过程、IFS 只读）；npm 发布。
+17. MCP：OAuth token 获取（refresh token / client credentials）已实现；**交互式授权码流程未做**；**npm 实际发布未执行**；更多工具（存储过程、IFS 只读）未做。
 18. 配置迁库（`ADMIN_CONSOLE.md` 第 10 节）。
 
 ### P2：工程化
 
-19. Playwright E2E（登录 → 申请 → 审批 → 菜单变化）。
+19. Playwright E2E（登录 → 申请 → 审批 → 菜单变化）；**尚未接入 CI**（仅有说明文档）。
 20. 基于 OpenAPI 的契约测试 / 前端客户端生成。
 21. 覆盖率报告 + 依赖漏洞扫描进 CI。
 22. Micrometer/Prometheus 指标与结构化日志。

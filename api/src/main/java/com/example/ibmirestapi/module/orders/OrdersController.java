@@ -27,6 +27,7 @@ import java.io.IOException;
 import java.math.BigDecimal;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 /**
@@ -43,7 +44,7 @@ public class OrdersController {
     private final OrdersExcelService ordersExcelService;
 
     @GetMapping("/orders")
-    @PreAuthorize("hasAuthority('SCOPE_orders.read')")
+    @PreAuthorize("@perm.can('orders.list')")
     public ApiResponse<Map<String, Object>> list(
             @PathVariable String serverId,
             @RequestParam(defaultValue = "0") long page,
@@ -73,7 +74,7 @@ public class OrdersController {
     }
 
     @GetMapping("/orders/cursor")
-    @PreAuthorize("hasAuthority('SCOPE_orders.read')")
+    @PreAuthorize("@perm.can('orders.list')")
     public ApiResponse<Map<String, Object>> cursor(
             @PathVariable String serverId,
             @RequestParam(required = false) Integer afterOrderId,
@@ -107,7 +108,7 @@ public class OrdersController {
     }
 
     @DeleteMapping("/orders/{orderId}")
-    @PreAuthorize("hasAuthority('SCOPE_orders.write')")
+    @PreAuthorize("@perm.can('orders.delete')")
     public ApiResponse<Map<String, Object>> delete(@PathVariable String serverId, @PathVariable Integer orderId) {
         int deleted = ordersMapper.deleteById(orderId);
         if (deleted == 0) {
@@ -117,7 +118,7 @@ public class OrdersController {
     }
 
     @PutMapping("/orders/{orderId}")
-    @PreAuthorize("hasAuthority('SCOPE_orders.write')")
+    @PreAuthorize("@perm.can('orders.edit')")
     public ApiResponse<Order> update(@PathVariable String serverId,
                                      @PathVariable Integer orderId,
                                      @RequestBody Map<String, Object> body) {
@@ -126,20 +127,46 @@ public class OrdersController {
             throw new ApiException(ErrorCode.INVALID_REQUEST, "Order not found: " + orderId);
         }
         if (body.containsKey("status")) {
-            order.setStatus(String.valueOf(body.get("status")));
+            String status = body.get("status") == null
+                    ? "" : String.valueOf(body.get("status")).trim().toUpperCase(Locale.ROOT);
+            if (!Order.VALID_STATUSES.contains(status)) {
+                throw new ApiException(ErrorCode.INVALID_REQUEST,
+                        "status must be one of " + Order.VALID_STATUSES);
+            }
+            order.setStatus(status);
         }
         if (body.containsKey("amount")) {
-            order.setAmount(new BigDecimal(String.valueOf(body.get("amount"))));
+            BigDecimal amount = decimal(body.get("amount"), "amount");
+            if (amount.signum() < 0) {
+                throw new ApiException(ErrorCode.INVALID_REQUEST, "amount must be >= 0");
+            }
+            order.setAmount(amount);
         }
         if (body.containsKey("customerId")) {
-            order.setCustomerId(Integer.valueOf(String.valueOf(body.get("customerId"))));
+            Integer customerId = integer(body.get("customerId"), "customerId");
+            if (customerId <= 0) {
+                throw new ApiException(ErrorCode.INVALID_REQUEST, "customerId must be > 0");
+            }
+            order.setCustomerId(customerId);
         }
-        ordersMapper.updateById(order);
+        if (body.containsKey("version")) {
+            Integer version = integer(body.get("version"), "version");
+            if (version < 0) {
+                throw new ApiException(ErrorCode.INVALID_REQUEST, "version must be >= 0");
+            }
+            order.setVersion(version);
+        }
+
+        int updated = ordersMapper.updateById(order);
+        if (updated == 0) {
+            throw new ApiException(ErrorCode.OPTIMISTIC_LOCK_CONFLICT,
+                    "Order " + orderId + " was modified by another request; reload and retry");
+        }
         return ApiResponse.ok(order);
     }
 
     @PostMapping("/orders/batch-delete")
-    @PreAuthorize("hasAuthority('SCOPE_orders.write')")
+    @PreAuthorize("@perm.can('orders.delete')")
     public ApiResponse<Map<String, Object>> batchDelete(@PathVariable String serverId,
                                                         @RequestBody Map<String, List<Integer>> body) {
         List<Integer> ids = body.getOrDefault("ids", List.of());
@@ -151,7 +178,7 @@ public class OrdersController {
     }
 
     @GetMapping("/orders/export")
-    @PreAuthorize("hasAuthority('SCOPE_orders.read')")
+    @PreAuthorize("@perm.can('orders.export')")
     public ResponseEntity<byte[]> export(
             @PathVariable String serverId,
             @RequestParam(required = false) String status,
@@ -160,16 +187,23 @@ public class OrdersController {
             @RequestParam(required = false) BigDecimal minAmount,
             @RequestParam(required = false) BigDecimal maxAmount) {
         List<Order> orders = ordersMapper.selectList(
-                filter(status, customerId, orderId, minAmount, maxAmount).orderByAsc("ORDER_ID"));
-        return ResponseEntity.ok()
+                filter(status, customerId, orderId, minAmount, maxAmount)
+                        .orderByAsc("ORDER_ID")
+                        .last("FETCH NEXT " + (OrdersExcelService.DEFAULT_MAX_EXPORT_ROWS + 1) + " ROWS ONLY"));
+        OrdersExcelService.ExportResult export = ordersExcelService.export(orders);
+
+        ResponseEntity.BodyBuilder response = ResponseEntity.ok()
                 .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=orders.xlsx")
                 .contentType(MediaType.parseMediaType(
-                        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))
-                .body(ordersExcelService.export(orders));
+                        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"));
+        if (export.isTruncated()) {
+            response.header("X-Export-Truncated", "true");
+        }
+        return response.body(export.getData());
     }
 
     @PostMapping(value = "/orders/import", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
-    @PreAuthorize("hasAuthority('SCOPE_orders.write')")
+    @PreAuthorize("@perm.can('orders.import')")
     public ApiResponse<Map<String, Object>> importOrders(
             @PathVariable String serverId,
             @RequestParam("file") MultipartFile file) throws IOException {
@@ -177,12 +211,37 @@ public class OrdersController {
     }
 
     private QueryWrapper<Order> filter(String status, Integer customerId, Integer orderId,
-                                       BigDecimal minAmount, BigDecimal maxAmount) {        QueryWrapper<Order> wrapper = new QueryWrapper<>();
+                                       BigDecimal minAmount, BigDecimal maxAmount) {
+        QueryWrapper<Order> wrapper = new QueryWrapper<>();
         wrapper.eq(StringUtils.hasText(status), "STATUS", status);
         wrapper.eq(customerId != null, "CUSTOMER_ID", customerId);
         wrapper.eq(orderId != null, "ORDER_ID", orderId);
         wrapper.ge(minAmount != null, "AMOUNT", minAmount);
         wrapper.le(maxAmount != null, "AMOUNT", maxAmount);
         return wrapper;
+    }
+
+    private BigDecimal decimal(Object value, String field) {
+        if (value == null) {
+            throw new ApiException(ErrorCode.INVALID_REQUEST, field + " is required");
+        }
+        String text = String.valueOf(value).trim();
+        if (text.isEmpty()) {
+            throw new ApiException(ErrorCode.INVALID_REQUEST, field + " is required");
+        }
+        try {
+            return new BigDecimal(text);
+        } catch (NumberFormatException e) {
+            throw new ApiException(ErrorCode.INVALID_REQUEST, field + " must be a number");
+        }
+    }
+
+    private Integer integer(Object value, String field) {
+        BigDecimal number = decimal(value, field);
+        try {
+            return number.intValueExact();
+        } catch (ArithmeticException e) {
+            throw new ApiException(ErrorCode.INVALID_REQUEST, field + " must be an integer");
+        }
     }
 }

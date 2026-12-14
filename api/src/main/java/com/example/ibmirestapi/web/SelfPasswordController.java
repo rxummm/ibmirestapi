@@ -21,7 +21,7 @@ public class SelfPasswordController {
      * Used by the ibmiops console: a user changes their own password.
      */
     @PostMapping("/api/v1/auth/password")
-    @PreAuthorize("hasAuthority('SCOPE_ibmi.read')")
+    @PreAuthorize("isAuthenticated()")
     public ApiResponse<Map<String, String>> changePassword(
             @RequestBody SelfPasswordChangeRequest request,
             JwtAuthenticationToken authentication) {

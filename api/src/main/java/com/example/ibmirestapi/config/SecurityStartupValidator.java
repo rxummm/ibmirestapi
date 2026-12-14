@@ -26,6 +26,10 @@ public class SecurityStartupValidator implements ApplicationRunner {
     private static final Pattern BCRYPT = Pattern.compile("^\\$2[aby]?\\$.+");
 
     private final SecurityProperties securityProperties;
+    private final ServerProperties serverProperties;
+    private final AuthProperties authProperties;
+    private final AuditProperties auditProperties;
+    private final ControlProperties controlProperties;
 
     @Override
     public void run(ApplicationArguments args) {
@@ -48,6 +52,21 @@ public class SecurityStartupValidator implements ApplicationRunner {
      */
     public List<String> inspect() {
         List<String> problems = new ArrayList<>();
+
+        if (authProperties.isMock()) {
+            problems.add("IBM i authentication is mocked (app.auth.mock=true); set it to false in production");
+        }
+        serverProperties.getServers().forEach((serverId, def) -> {
+            if (def.isMock()) {
+                problems.add("Server '" + serverId + "' uses mock data (app.servers.*.mock=true)");
+            }
+        });
+        if (isH2(auditProperties.getJdbcUrl())) {
+            problems.add("Audit store points at H2 (app.audit.jdbc-url); use a persistent database");
+        }
+        if (isH2(controlProperties.getJdbcUrl())) {
+            problems.add("Control store points at H2 (app.control.jdbc-url); use a persistent database");
+        }
 
         SecurityProperties.Jwt jwt = securityProperties.getJwt();
         boolean missingKey = jwt == null
@@ -75,5 +94,9 @@ public class SecurityStartupValidator implements ApplicationRunner {
             }
         }
         return problems;
+    }
+
+    private boolean isH2(String url) {
+        return url != null && url.startsWith("jdbc:h2");
     }
 }

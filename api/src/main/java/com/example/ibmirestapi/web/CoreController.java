@@ -25,19 +25,19 @@ public class CoreController {
     private final ServerProperties serverProperties;
 
     @GetMapping("/ibmi/system")
-    @PreAuthorize("hasAuthority('SCOPE_ibmi.read')")
+    @PreAuthorize("@perm.canAny('core.home','core.data','core.query')")
     public ApiResponse<Map<String, Object>> system(@PathVariable String serverId) {
         return ApiResponse.ok(metadataService.systemInfo(serverId));
     }
 
     @GetMapping("/ibmi/libraries")
-    @PreAuthorize("hasAuthority('SCOPE_ibmi.read')")
+    @PreAuthorize("@perm.canAny('core.home','core.data','core.query')")
     public ApiResponse<List<String>> libraries(@PathVariable String serverId) {
         return ApiResponse.ok(metadataService.libraries(serverId));
     }
 
     @GetMapping("/ibmi/{lib}/tables")
-    @PreAuthorize("hasAuthority('SCOPE_ibmi.read')")
+    @PreAuthorize("@perm.canAny('core.home','core.data','core.query')")
     public ApiResponse<List<String>> tables(@PathVariable String serverId, @PathVariable String lib) {
         List<String> tables = metadataService.tables(serverId, lib);
         ServerProperties.ServerDef server = serverProperties.getServers().get(serverId);
@@ -56,13 +56,14 @@ public class CoreController {
     }
 
     @GetMapping("/{lib}/{table}")
-    @PreAuthorize("hasAuthority('SCOPE_ibmi.read')")
+    @PreAuthorize("@perm.canAny('core.home','core.data','core.query')")
     public ApiResponse<PageResult> query(
             @PathVariable String serverId,
             @PathVariable String lib,
             @PathVariable String table,
-            @RequestParam(defaultValue = "0") int page,
-            @RequestParam(defaultValue = "20") int size) {
-        return ApiResponse.ok(genericQueryService.query(serverId, lib, table, page, size));
+            @RequestParam(defaultValue = "0") long page,
+            @RequestParam(defaultValue = "20") long size,
+            @RequestParam(required = false) String sort) {
+        return ApiResponse.ok(genericQueryService.query(serverId, lib, table, page, size, sort));
     }
 }

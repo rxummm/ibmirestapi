@@ -267,6 +267,7 @@ onMounted(loadRequests)
           maxlength="200"
           show-word-limit
           :placeholder="t('accessRequests.notePlaceholder')"
+          :aria-label="t('accessRequests.note')"
           :disabled="deciding"
         />
       </template>

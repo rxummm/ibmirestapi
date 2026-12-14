@@ -3,6 +3,8 @@ package com.example.ibmirestapi.web.dto;
 import lombok.AllArgsConstructor;
 import lombok.Data;
 
+import java.util.List;
+
 @Data
 @AllArgsConstructor
 public class UserLoginResponse {
@@ -13,4 +15,5 @@ public class UserLoginResponse {
     private String username;
     private String serverId;
     private String scope;
+    private List<String> permissions;
 }

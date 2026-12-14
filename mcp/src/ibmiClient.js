@@ -1,3 +1,5 @@
+import { TokenProvider } from "./tokenProvider.js";
+
 const encode = encodeURIComponent;
 
 // find_object never scans more libraries than this, to keep a single call fast.
@@ -5,45 +7,34 @@ const FIND_OBJECT_MAX_LIBRARIES = 5;
 
 export class IbmiClient {
   #config;
-  #token;
-  #expiresAt = 0;
+  #tokens;
 
   constructor(config) {
     this.#config = config;
+    this.#tokens = new TokenProvider(config);
   }
 
-  async #getToken() {
-    // A token injected via IBMI_TOKEN is used as-is: the caller owns its
-    // lifetime and must refresh it (or restart the client) once it expires.
-    if (this.#config.token) {
-      return this.#config.token;
-    }
-
-    if (this.#token && Date.now() < this.#expiresAt - 60000) {
-      return this.#token;
-    }
-
-    const body = new URLSearchParams({
-      grant_type: "client_credentials",
-      client_id: this.#config.clientId,
-      client_secret: this.#config.clientSecret,
-      scope: this.#config.scope
+  async #request(url, signal) {
+    const token = await this.#tokens.getAccessToken();
+    const response = await fetch(url, {
+      headers: { authorization: `Bearer ${token}`, accept: "application/json" },
+      signal
     });
 
-    const response = await fetch(`${this.#config.apiUrl}/api/v1/auth/token`, {
-      method: "POST",
-      headers: { "content-type": "application/x-www-form-urlencoded" },
-      body
-    });
-
-    if (!response.ok) {
-      throw new Error(`Token request failed (${response.status}): ${await response.text()}`);
+    // An expired or revoked token: drop it and retry once with a fresh one.
+    if (response.status === 401) {
+      if (response.body) {
+        await response.body.cancel().catch(() => {});
+      }
+      this.#tokens.invalidate();
+      const retryToken = await this.#tokens.getAccessToken();
+      return fetch(url, {
+        headers: { authorization: `Bearer ${retryToken}`, accept: "application/json" },
+        signal
+      });
     }
 
-    const json = await response.json();
-    this.#token = json.access_token;
-    this.#expiresAt = Date.now() + Number(json.expires_in ?? 0) * 1000;
-    return this.#token;
+    return response;
   }
 
   async #get(path, query = {}) {
@@ -54,15 +45,11 @@ export class IbmiClient {
       }
     }
 
-    const token = await this.#getToken();
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), this.#config.requestTimeoutMs);
 
     try {
-      const response = await fetch(url, {
-        headers: { authorization: `Bearer ${token}`, accept: "application/json" },
-        signal: controller.signal
-      });
+      const response = await this.#request(url, controller.signal);
       const text = await response.text();
 
       if (!response.ok) {

@@ -37,7 +37,7 @@ class AccessAdminFeaturesIntegrationTest {
     private ObjectMapper objectMapper;
 
     @Autowired
-    @Qualifier("auditJdbcTemplate")
+    @Qualifier("controlJdbcTemplate")
     private JdbcTemplate controlJdbcTemplate;
 
     @BeforeEach

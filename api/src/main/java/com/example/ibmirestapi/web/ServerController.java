@@ -25,7 +25,6 @@ public class ServerController {
     private final ServerProperties serverProperties;
 
     @GetMapping
-    @PreAuthorize("hasAuthority('SCOPE_ibmi.read')")
     public ApiResponse<List<Map<String, Object>>> servers() {
         List<String> allowed = allowedServers();
         List<Map<String, Object>> result = serverProperties.getServers().entrySet().stream()

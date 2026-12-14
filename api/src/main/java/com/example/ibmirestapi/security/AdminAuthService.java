@@ -57,7 +57,7 @@ public class AdminAuthService {
                 scopes,
                 servers,
                 ttl,
-                Map.of("type", "admin", "auth_server", serverId));
+                Map.of("type", "admin", "auth_server", serverId, "permissions", List.of("*")));
 
         log.info("audit admin-login user={} server={} result=success", user, serverId);
         return new AdminLoginResponse(token, "Bearer", ttl.toSeconds(), user, serverId, String.join(" ", scopes));

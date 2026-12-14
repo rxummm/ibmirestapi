@@ -52,7 +52,7 @@ public class AccessGrantService {
     public List<Map<String, Object>> enabledMenus() {
         try {
             return controlJdbcTemplate.queryForList(
-                    "SELECT MENU_KEY, PARENT_KEY, TITLE_KEY, PATH, ICON, SORT_NO, ZONE"
+                    "SELECT MENU_KEY, PARENT_KEY, TITLE_KEY, PATH, ICON, SORT_NO, ZONE, MENU_TYPE"
                             + " FROM MENU WHERE ENABLED = 'Y' ORDER BY SORT_NO, MENU_KEY");
         } catch (DataAccessException e) {
             return Collections.emptyList();

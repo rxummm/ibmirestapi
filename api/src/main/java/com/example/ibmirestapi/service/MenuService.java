@@ -13,6 +13,7 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.Collectors;
 
 /**
  * Builds the menu tree for a user.
@@ -37,7 +38,10 @@ public class MenuService {
             return capabilityMenus(server);
         }
 
-        List<Map<String, Object>> menus = accessGrantService.enabledMenus();
+        List<Map<String, Object>> menus = accessGrantService.enabledMenus().stream()
+                // ACTION rows are button permissions, not navigation entries.
+                .filter(menu -> !"ACTION".equalsIgnoreCase(String.valueOf(menu.get("MENU_TYPE"))))
+                .collect(Collectors.toList());
         if (menus.isEmpty()) {
             return capabilityMenus(server);
         }
@@ -78,6 +82,10 @@ public class MenuService {
             return levels;
         }
         return accessGrantService.effectiveLevels(username);
+    }
+
+    public boolean aclConfigured() {
+        return accessGrantService.aclConfigured();
     }
 
     private List<MenuNode> buildTree(List<Map<String, Object>> rows,

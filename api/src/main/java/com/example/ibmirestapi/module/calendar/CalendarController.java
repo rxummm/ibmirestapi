@@ -42,7 +42,7 @@ public class CalendarController {
     private final CalendarMapper calendarMapper;
 
     @GetMapping("/calendar")
-    @PreAuthorize("hasAuthority('SCOPE_calendar.read')")
+    @PreAuthorize("@perm.can('calendar.manage')")
     public ApiResponse<List<CalendarEntry>> list(
             @PathVariable String serverId,
             @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
@@ -53,7 +53,7 @@ public class CalendarController {
     }
 
     @PostMapping("/calendar/sync")
-    @PreAuthorize("hasAuthority('SCOPE_calendar.write')")
+    @PreAuthorize("@perm.can('calendar.sync')")
     public ApiResponse<Map<String, Object>> sync(
             @PathVariable String serverId,
             @RequestBody CalendarSyncRequest request) {
@@ -123,7 +123,7 @@ public class CalendarController {
     }
 
     @PostMapping("/calendar/event")
-    @PreAuthorize("hasAuthority('SCOPE_calendar.write')")
+    @PreAuthorize("@perm.can('calendar.event')")
     public ApiResponse<CalendarEntry> saveEvent(
             @PathVariable String serverId,
             @RequestBody CalendarEventRequest request) {

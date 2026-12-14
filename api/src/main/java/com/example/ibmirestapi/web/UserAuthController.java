@@ -31,6 +31,12 @@ public class UserAuthController {
         return userAuthService.login(request.getServerId(), request.getUsername(), request.getPassword());
     }
 
+    @PostMapping("/auth/refresh")
+    @PreAuthorize("isAuthenticated()")
+    public UserLoginResponse refresh(JwtAuthenticationToken authentication) {
+        return userAuthService.refresh(authentication.getToken());
+    }
+
     @GetMapping("/auth/me")
     public ApiResponse<Map<String, Object>> me(JwtAuthenticationToken authentication) {
         return ApiResponse.ok(userAuthService.me(authentication.getToken()));
@@ -43,7 +49,7 @@ public class UserAuthController {
     }
 
     @PostMapping("/auth/password")
-    @PreAuthorize("hasAuthority('SCOPE_ibmi.read')")
+    @PreAuthorize("isAuthenticated()")
     public ApiResponse<Map<String, String>> changePassword(
             @RequestBody UserPasswordChangeRequest request,
             JwtAuthenticationToken authentication) {

@@ -33,7 +33,7 @@ class AccessControlIntegrationTest {
     private ObjectMapper objectMapper;
 
     @Autowired
-    @Qualifier("auditJdbcTemplate")
+    @Qualifier("controlJdbcTemplate")
     private JdbcTemplate controlJdbcTemplate;
 
     @AfterEach
@@ -88,6 +88,19 @@ class AccessControlIntegrationTest {
         mockMvc.perform(get("/api/v1/admin/access/grants").header("Authorization", bearer(admin)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data[*].SUBJECT_TYPE", hasItem("GROUP")));
+    }
+
+    @Test
+    void loginScopesFollowMenuLevels() throws Exception {
+        String admin = adminLogin();
+        grant(admin, "EVERYONE", "*", "core.home", "USE", null);
+        grant(admin, "USER", "USER1", "orders.list", "VIEW", null);
+
+        String user = userLogin("USER1", "user-pass");
+
+        // 菜单只有 VIEW：登录 token 不含 orders.read，接口层同样拒绝。
+        mockMvc.perform(get("/api/v1/servers/US400CND/orders").header("Authorization", bearer(user)))
+                .andExpect(status().isForbidden());
     }
 
     @Test

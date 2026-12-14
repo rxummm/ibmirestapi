@@ -14,4 +14,7 @@ public class AuditProperties {
     private String username = "sa";
     private String password = "";
     private int poolSize = 2;
+
+    /** Days to keep audit rows. 0 (default) disables cleanup. */
+    private int retentionDays = 0;
 }

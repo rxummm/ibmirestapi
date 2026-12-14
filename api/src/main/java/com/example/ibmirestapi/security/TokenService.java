@@ -16,6 +16,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.LinkedHashSet;
@@ -44,7 +45,8 @@ public class TokenService {
 
         Set<String> scopes = resolveScopes(client, requestedScope);
         Duration ttl = securityProperties.getJwt().getTtl();
-        String token = encodeToken(clientId, scopes, client.getServers(), ttl, Collections.emptyMap());
+        String token = encodeToken(clientId, scopes, client.getServers(), ttl,
+                Map.of("permissions", permissionsFor(scopes)));
         return new TokenResponse(token, "Bearer", ttl.toSeconds(), String.join(" ", scopes));
     }
 
@@ -66,6 +68,42 @@ public class TokenService {
         extraClaims.forEach(builder::claim);
         JwsHeader header = JwsHeader.with(SignatureAlgorithm.RS256).build();
         return jwtEncoder.encode(JwtEncoderParameters.from(header, builder.build())).getTokenValue();
+    }
+
+    /**
+     * Transition mapping from OAuth scopes (client registration) to the
+     * fine-grained permissions used by endpoint checks.
+     */
+    private List<String> permissionsFor(Set<String> scopes) {
+        List<String> permissions = new ArrayList<>();
+        if (scopes.contains("ibmi.admin")) {
+            permissions.add("*");
+        }
+        if (scopes.contains("ibmi.read")) {
+            permissions.add("core.home");
+            permissions.add("core.data");
+            permissions.add("core.query");
+        }
+        if (scopes.contains("orders.read")) {
+            permissions.add("orders.list");
+        }
+        if (scopes.contains("orders.write")) {
+            permissions.add("orders.edit");
+            permissions.add("orders.delete");
+            permissions.add("orders.export");
+            permissions.add("orders.import");
+        }
+        if (scopes.contains("customers.read")) {
+            permissions.add("customers.list");
+        }
+        if (scopes.contains("calendar.read")) {
+            permissions.add("calendar.manage");
+        }
+        if (scopes.contains("calendar.write")) {
+            permissions.add("calendar.sync");
+            permissions.add("calendar.event");
+        }
+        return permissions;
     }
 
     private Set<String> resolveScopes(SecurityProperties.ClientDef client, String requested) {

@@ -3,6 +3,7 @@ package com.example.ibmirestapi.security;
 import com.example.ibmirestapi.config.SecurityProperties;
 import com.example.ibmirestapi.config.AuthProperties;
 import com.example.ibmirestapi.config.ServerProperties;
+import com.example.ibmirestapi.service.MenuService;
 import com.example.ibmirestapi.exception.ApiException;
 import com.example.ibmirestapi.exception.ErrorCode;
 import com.example.ibmirestapi.web.dto.UserLoginResponse;
@@ -18,6 +19,8 @@ import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 /**
  * User-facing identity: login for ordinary IBM i users, and self-service
@@ -28,9 +31,14 @@ import java.util.Map;
 @RequiredArgsConstructor
 public class UserAuthService {
 
+    private static final Set<String> WRITE_PERMISSIONS = Set.of(
+            "orders.edit", "orders.delete", "orders.export", "orders.import",
+            "calendar.sync", "calendar.event");
+
     private final ServerProperties serverProperties;
     private final SecurityProperties securityProperties;
     private final AuthProperties authProperties;
+    private final MenuService menuService;
     private final IbmAuthenticator ibmAuthenticator;
     private final TokenService tokenService;
     private final AttemptLimiter attemptLimiter;
@@ -57,26 +65,54 @@ public class UserAuthService {
         }
         attemptLimiter.reset(key);
 
+        UserLoginResponse response = issueUserToken(user, serverId, server);
+        log.info("audit user-login user={} server={} result=success", user, serverId);
+        return response;
+    }
+
+    /**
+     * Recomputes scopes/permissions for an authenticated user and issues a
+     * fresh token (new jti, new expiry). Used by login and by the portal's
+     * sliding-renewal refresh endpoint, so a menu-permission change takes
+     * effect at the next renewal.
+     */
+    private UserLoginResponse issueUserToken(String user, String serverId,
+                                             ServerProperties.ServerDef server) {
+        // 菜单授权决定登录 scope：level=2（可用）才授予对应模块权限。
+        // ACL 未配置时 levelsFor 回退为全部可用，行为与以前一致。
+        Map<String, Integer> levels = menuService.levelsFor(serverId, user);
+
         List<String> scopes = new ArrayList<>();
         scopes.add("ibmi.read");
-        if (server.getCapabilities().contains("orders")) {
+        List<String> groups = authProperties.getUserGroups().getOrDefault(user, List.of());
+        boolean canWrite = groups.stream().anyMatch(authProperties.getWriteGroups()::contains);
+
+        if (server.getCapabilities().contains("orders")
+                && levels.getOrDefault("orders.list", 0) >= 2) {
             scopes.add("orders.read");
-            List<String> groups = authProperties.getUserGroups().getOrDefault(user, List.of());
-            boolean canWrite = groups.stream().anyMatch(authProperties.getWriteGroups()::contains);
             if (canWrite) {
                 scopes.add("orders.write");
             }
         }
-        if (server.getCapabilities().contains("customers")) {
+        if (server.getCapabilities().contains("customers")
+                && levels.getOrDefault("customers.list", 0) >= 2) {
             scopes.add("customers.read");
         }
-        if (server.getCapabilities().contains("calendar")) {
+        if (server.getCapabilities().contains("calendar")
+                && levels.getOrDefault("calendar.manage", 0) >= 2) {
             scopes.add("calendar.read");
-            List<String> groups = authProperties.getUserGroups().getOrDefault(user, List.of());
-            if (groups.stream().anyMatch(authProperties.getWriteGroups()::contains)) {
+            if (canWrite) {
                 scopes.add("calendar.write");
             }
         }
+
+        List<String> permissions = levels.entrySet().stream()
+                .filter(entry -> entry.getValue() >= 2)
+                .map(Map.Entry::getKey)
+                // 未配置 ACL 时，“全部可用”的兜底不应绕过写权限的组限制。
+                .filter(permission -> !WRITE_PERMISSIONS.contains(permission)
+                        || canWrite || menuService.aclConfigured())
+                .collect(Collectors.toList());
 
         Duration ttl = securityProperties.getJwt().getTtl();
         String token = tokenService.encodeToken(
@@ -84,10 +120,34 @@ public class UserAuthService {
                 scopes,
                 List.of(serverId),
                 ttl,
-                Map.of("type", "user", "auth_server", serverId));
+                Map.of("type", "user", "auth_server", serverId, "permissions", permissions));
 
-        log.info("audit user-login user={} server={} result=success", user, serverId);
-        return new UserLoginResponse(token, "Bearer", ttl.toSeconds(), user, serverId, String.join(" ", scopes));
+        return new UserLoginResponse(token, "Bearer", ttl.toSeconds(), user, serverId,
+                String.join(" ", scopes), permissions);
+    }
+
+    /**
+     * Sliding renewal for the portal session cookie: only a user token
+     * (claim {@code type=user}) can be refreshed. A new token is issued with
+     * freshly computed permissions.
+     */
+    public UserLoginResponse refresh(Jwt jwt) {
+        String type = jwt.getClaimAsString("type");
+        String serverId = jwt.getClaimAsString("auth_server");
+        String user = jwt.getSubject();
+        if (!"user".equals(type) || serverId == null || user == null) {
+            log.warn("audit user-refresh result=failure reason=invalid_token");
+            throw new ApiException(ErrorCode.UNAUTHORIZED, "Token cannot be refreshed");
+        }
+
+        ServerProperties.ServerDef server = serverProperties.getServers().get(serverId);
+        if (server == null) {
+            throw new ApiException(ErrorCode.SERVER_NOT_FOUND, "Unknown server: " + serverId);
+        }
+
+        UserLoginResponse response = issueUserToken(user, serverId, server);
+        log.info("audit user-refresh user={} server={} result=success", user, serverId);
+        return response;
     }
 
     public Map<String, Object> me(Jwt jwt) {
@@ -96,6 +156,7 @@ public class UserAuthService {
         result.put("serverId", jwt.getClaimAsString("auth_server"));
         result.put("servers", jwt.getClaimAsStringList("servers"));
         result.put("scope", jwt.getClaimAsString("scope"));
+        result.put("permissions", jwt.getClaimAsStringList("permissions"));
         result.put("expiresAt", jwt.getExpiresAt());
         return result;
     }

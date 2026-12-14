@@ -28,7 +28,7 @@ public class CustomersController {
     private final CustomersMapper customersMapper;
 
     @GetMapping("/customers")
-    @PreAuthorize("hasAuthority('SCOPE_customers.read')")
+    @PreAuthorize("@perm.can('customers.list')")
     public ApiResponse<Map<String, Object>> list(
             @PathVariable String serverId,
             @RequestParam(defaultValue = "0") long page,
