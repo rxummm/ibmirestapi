@@ -3,7 +3,7 @@
 > 状态：初稿（方向约定）
 > 更新日期：2026-12-13
 > 适用范围：访问 IBM i (AS/400) 并对外提供 REST API 的项目
-> 相关文档：`API_CONVENTIONS.md`（接口约定）、`ERROR_CODES.md`（错误码）、`ADD_MENU_GUIDE.md`（新增菜单指南）、`TABLE_WHITELIST.md`（表白名单）、`FRONTEND_TYPESCRIPT_MIGRATION.md`（前端 TS 迁移方案）、`DEPLOYMENT.md`（部署）、`MCP.md`（MCP 与 AI 调用）、`GITHUB.md`（建仓与推送）、`ADMIN_CONSOLE.md`（管理台设计）、`WEB_UI_REFERENCE.md`（前端布局/样式/i18n 参考）、`TAGS_VIEW_SPEC.md`（标签缓存规范）、`USER_PORTAL.md`（用户门户设计）、`PAGINATION.md`（分页分析）、`FEATURE_GAP.md`（功能差距）、`CODE_REVIEW_202612141231.md`（代码审查）
+> 相关文档：`API_CONVENTIONS.md`、`ERROR_CODES.md`、`ADD_MENU_GUIDE.md`、`TABLE_WHITELIST.md`、`FRONTEND_TYPESCRIPT_MIGRATION.md`、`DEPLOYMENT.md`、`DEVOPS.md`、`MCP.md`、`GITHUB.md`、`PERMISSION_MODEL.md`、`ADMIN_CONSOLE.md`、`USER_PORTAL.md`、`DESIGN_SYSTEM.md`、`WEB_UI_REFERENCE.md`、`TAGS_VIEW_SPEC.md`、`PAGINATION.md`、`IOPSDESK_GAP.md`、`PRODUCTION_CHECKLIST.md`、`CODE_REVIEW_20261216.md`；历史文档见 `archive/`。
 
 ---
 

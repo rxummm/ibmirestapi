@@ -129,14 +129,21 @@ public class ServerPoolManager {
      * in-flight requests.
      */
     private void closeWhenDrained(HikariDataSource pool) {
+        int drainSeconds = Math.max(serverProperties.getPoolDrainSeconds(), 0);
         poolCloser.execute(() -> {
             try {
-                for (int i = 0; i < 60; i++) {
+                for (int i = 0; i < drainSeconds; i++) {
                     HikariPoolMXBean mxBean = pool.getHikariPoolMXBean();
                     if (mxBean == null || mxBean.getActiveConnections() == 0) {
                         break;
                     }
                     Thread.sleep(1000L);
+                }
+                HikariPoolMXBean mxBean = pool.getHikariPoolMXBean();
+                if (mxBean != null && mxBean.getActiveConnections() > 0) {
+                    log.warn("Closing pool {} with {} active connection(s) after {}s drain timeout;"
+                                    + " raise app.pool-drain-seconds if long transactions are expected",
+                            pool.getPoolName(), mxBean.getActiveConnections(), drainSeconds);
                 }
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();

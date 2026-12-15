@@ -164,6 +164,9 @@ app:
     # 逗号分隔；为空表示只允许同源（开发用 Vite 代理）
     allowed-origins: []
 
+  # 连接池重建/删除时，等待在途连接归零的最长秒数
+  pool-drain-seconds: 60
+
   servers:
     US400CND:
       description: IBM i server US400CND (mock)

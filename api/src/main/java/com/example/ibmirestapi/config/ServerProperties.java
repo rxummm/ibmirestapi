@@ -17,6 +17,9 @@ public class ServerProperties {
 
     private Map<String, ServerDef> servers = new LinkedHashMap<>();
 
+    /** Seconds to wait for in-flight connections before closing a replaced pool. */
+    private int poolDrainSeconds = 60;
+
     @Data
     public static class ServerDef {
         private String description;
