@@ -19,7 +19,7 @@
 
   <properties>
     <java.version>11</java.version>
-    <mybatis-plus.version>3.5.7</mybatis-plus.version>
+    <mybatis-plus.version>3.5.19</mybatis-plus.version>
     <jt400.version>21.0.7</jt400.version>
     <springdoc.version>1.8.0</springdoc.version>
   </properties>
@@ -109,7 +109,7 @@
       <plugin>
         <groupId>org.apache.maven.plugins</groupId>
         <artifactId>maven-checkstyle-plugin</artifactId>
-        <version>3.3.1</version>
+        <version>3.6.0</version>
         <dependencies>
           <dependency>
             <groupId>com.puppycrawl.tools</groupId>
