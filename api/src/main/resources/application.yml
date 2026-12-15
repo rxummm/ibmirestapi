@@ -51,6 +51,36 @@ app:
       ADMIN: [GRPADMIN]
     write-groups: [GRPADMIN]
 
+  access:
+    # 申请被拒绝后的冷却天数；同一用户对同一菜单在此期间内不能再次申请。
+    reject-cooldown-days: ${ACCESS_REJECT_COOLDOWN_DAYS:7}
+
+  rate-limit:
+    # 每个 client（JWT sub）每分钟允许的请求数；0 表示禁用。
+    requests-per-minute: ${RATE_LIMIT_REQUESTS_PER_MINUTE:600}
+
+  query:
+    # 查询耗时超过该值（毫秒）时记录 SLOW QUERY 警告；0 表示禁用。
+    slow-threshold-ms: ${SLOW_QUERY_THRESHOLD_MS:1000}
+
+  attachments:
+    # 订单附件存储：db（Db2 BLOB，默认）| ifs（IBM i IFS）| local（本地目录，开发/测试）。
+    storage: ${ATTACHMENT_STORAGE:db}
+    ifs-dir: ${ATTACHMENT_IFS_DIR:/home/ibmiapi/attachments}
+    # IFS 连接复用的服务器注册表条目；为空时使用当前请求的 serverId。
+    ifs-server: ${ATTACHMENT_IFS_SERVER:}
+    local-dir: ${ATTACHMENT_LOCAL_DIR:./data/attachments}
+
+  monitoring:
+    # 应用内简化告警：不依赖 Prometheus，直接统计审计日志并写站内通知。
+    simple-alerts:
+      enabled: ${SIMPLE_ALERTS_ENABLED:true}
+      window-minutes: ${SIMPLE_ALERTS_WINDOW_MINUTES:5}
+      error-rate-threshold: ${SIMPLE_ALERTS_ERROR_RATE_THRESHOLD:0.05}
+      min-requests: ${SIMPLE_ALERTS_MIN_REQUESTS:10}
+      check-interval: ${SIMPLE_ALERTS_CHECK_INTERVAL:60s}
+      dedup-minutes: ${SIMPLE_ALERTS_DEDUP_MINUTES:10}
+
   admin:
     jwt-ttl: 15m
     allow-privileged-target-reset: false
@@ -85,6 +115,8 @@ app:
     username: ${CONTROL_DB_USER:sa}
     password: ${CONTROL_DB_PASS:}
     pool-size: 2
+    # 版本化迁移脚本位置（V<number>__<description>.sql，已执行版本记录在 SCHEMA_VERSION）。
+    migration-location: ${CONTROL_MIGRATION_LOCATION:classpath:db/control}
 
   security:
     # true: refuse to start when placeholder client secrets or an ephemeral JWT key would be used.
@@ -92,9 +124,20 @@ app:
     jwt:
       issuer: ibmirestapi
       audience: ibmi-api
+      # access token 有效期；refresh token 有效期。
       ttl: 30m
+      refresh-ttl: 7d
+      # 签发新 token 使用的 kid；未配置时使用第一个密钥（旧配置为 default）。
+      active-kid: ${JWT_ACTIVE_KID:}
+      # 多密钥：app.security.jwt.keys.<kid>.private-key / public-key。
+      # keys:
+      #   k1:
+      #     private-key: ${JWT_KID_K1_PRIVATE_KEY:}
+      #     public-key: ${JWT_KID_K1_PUBLIC_KEY:}
       rsa-private-key: ${JWT_RSA_PRIVATE_KEY:}
       rsa-public-key: ${JWT_RSA_PUBLIC_KEY:}
+      # 配置后：首次启动生成并保存密钥，之后重启复用（未显式配置 PEM 时生效）。
+      key-store: ${JWT_KEY_STORE:}
     clients:
       - id: ibmiops
         secret: ${IBMI_CLIENT_IOPS_SECRET:change-me-iops}

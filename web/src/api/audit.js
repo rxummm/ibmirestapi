@@ -17,11 +17,12 @@ function compactParams(params) {
  * 审计日志分页查询（Bearer，需 ibmi.admin）。
  * 空字符串 / null 参数不会发送给后端。
  * @param {{ client?: string, server?: string, status?: number|null, traceId?: string, page?: number, size?: number }} params
+ * @param {{ signal?: AbortSignal }} [config] 额外的 Axios 配置（如取消信号）
  */
-export function fetchAuditLogs(params = {}) {
+export function fetchAuditLogs(params = {}, config = {}) {
   const query = compactParams(params)
 
-  return http.get('/v1/admin/audit', { params: query }).then(
+  return http.get('/v1/admin/audit', { ...config, params: query }).then(
     (res) =>
       unwrap(res) ?? {
         content: [],
@@ -30,6 +31,18 @@ export function fetchAuditLogs(params = {}) {
         totalElements: 0,
       },
   )
+}
+
+/**
+ * 按 traceId 查询同一次请求链路的全部审计事件（Bearer，需 ibmi.admin）。
+ * 后端可能返回数组或分页对象，调用方负责归一化。
+ * @param {string} traceId
+ * @param {{ signal?: AbortSignal }} [config] 额外的 Axios 配置（如取消信号）
+ */
+export function fetchAuditTrace(traceId, config = {}) {
+  return http
+    .get(`/v1/admin/audit/trace/${encodeURIComponent(traceId)}`, config)
+    .then((res) => unwrap(res) ?? [])
 }
 
 /**

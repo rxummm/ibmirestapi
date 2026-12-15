@@ -15,7 +15,20 @@
     "serverErrorSubtitle": "Something went wrong on the server. Please try again later.",
     "backToConsole": "Back to console",
     "backToPrevious": "Go back",
-    "networkError": "Network request failed, please try again later"
+    "networkError": "Network request failed, please try again later",
+    "noData": "No data",
+    "confirm": "Confirm",
+    "confirmTitle": "Confirm action",
+    "close": "Close"
+  },
+  "errorBoundary": {
+    "title": "Something went wrong",
+    "subtitle": "An unexpected error occurred while rendering this page. Please reload and try again."
+  },
+  "table": {
+    "density": "Row density",
+    "densityDefault": "Default",
+    "densityCompact": "Compact"
   },
   "header": {
     "home": "Home",
@@ -34,13 +47,32 @@
     "managedServers": "Managed servers",
     "tokenRemaining": "Remaining token lifetime",
     "tokenLeft": "Token expires in {time}",
+    "sessionExpired": "Session expired. Please sign in again.",
     "logout": "Sign out",
     "logoutTitle": "Sign out",
-    "logoutConfirm": "You will need to sign in again. Sign out now?"
+    "logoutConfirm": "You will need to sign in again. Sign out now?",
+    "profile": "Profile"
+  },
+  "commandPalette": {
+    "title": "Command palette",
+    "open": "Search",
+    "placeholder": "Search pages, servers, clients…",
+    "empty": "No matching results",
+    "groups": {
+      "page": "Pages",
+      "server": "Servers",
+      "client": "Clients"
+    },
+    "hint": {
+      "navigate": "to navigate",
+      "open": "to open",
+      "close": "to close"
+    }
   },
   "menu": {
     "login": "Sign in",
     "home": "Home",
+    "dashboard": "Dashboard",
     "data": "Data browser",
     "query": "Query",
     "orders": "Orders",
@@ -49,6 +81,8 @@
     "servers": "Servers",
     "clients": "Clients",
     "tokenTool": "Token tool",
+    "toolsGroup": "Tools",
+    "moduleTest": "Module test",
     "system": "System info",
     "audit": "Audit log",
     "access": "Access control",
@@ -56,6 +90,9 @@
     "approvers": "Approvers",
     "accessRequests": "Access requests",
     "passwordReset": "Reset password",
+    "routes": "Routes",
+    "help": "Help",
+    "about": "About",
     "notFound": "Page not found",
     "forbidden": "Forbidden",
     "serverError": "Server error"
@@ -177,6 +214,8 @@
     "enabled": "Enabled",
     "disabled": "Disabled",
     "empty": "No clients",
+    "filterKeyword": "Filter by ID / scopes / servers",
+    "noMatch": "No matching clients",
     "loadFailed": "Failed to load clients.",
     "serversLoadFailed": "Failed to load servers.",
     "secretNote": "Client secrets are shown only once when created or rotated, then masked.",
@@ -208,6 +247,14 @@
     },
     "validation": {
       "clientIdRequired": "Please enter a client ID"
+    }
+  },
+  "orders": {
+    "statusValue": {
+      "OPEN": "Open",
+      "PROCESSING": "Processing",
+      "COMPLETED": "Completed",
+      "CANCELLED": "Cancelled"
     }
   },
   "tokens": {
@@ -264,11 +311,23 @@
     "filterStatus": "Status code",
     "filterTraceId": "Trace ID",
     "empty": "No audit records",
+    "emptyFiltered": "No matching audit records",
     "loadFailed": "Failed to load audit log.",
     "detailEmpty": "(no detail)",
     "durationValue": "{value} ms",
     "exportCsv": "Export CSV",
     "exportSuccess": "CSV download started",
+    "drawerTitle": "Audit detail",
+    "traceTitle": "Events in this trace",
+    "traceCount": "{count} event(s)",
+    "traceEmpty": "No events for this trace",
+    "traceLoadFailed": "Failed to load trace events.",
+    "noTraceId": "This record has no Trace ID",
+    "copyTraceId": "Copy Trace ID",
+    "traceCopied": "Trace ID copied",
+    "copyFailed": "Copy failed. Please select and copy manually.",
+    "openAccessRequests": "Open access requests",
+    "openAccessGrants": "Open access grants",
     "columns": {
       "id": "ID",
       "eventTime": "Time",
@@ -282,6 +341,20 @@
       "detail": "Detail",
       "duration": "Duration"
     }
+  },
+  "savedViews": {
+    "select": "Select view",
+    "save": "Save current view",
+    "delete": "Delete view",
+    "saveTitle": "Save filter view",
+    "namePlaceholder": "Enter a view name",
+    "defaultName": "My view",
+    "nameRequired": "Please enter a view name",
+    "deleteTitle": "Delete view",
+    "deleteConfirm": "Delete view {name}?",
+    "saved": "View saved",
+    "deleted": "View deleted",
+    "empty": "No saved views"
   },
   "admin": {
     "brand": "IBM i Console"
@@ -337,6 +410,27 @@
     "createTitle": "New grant",
     "createSuccess": "Grant created",
     "submit": "Submit",
+    "expiry": {
+      "permanent": "Permanent",
+      "inDays": "{days} days"
+    },
+    "diff": {
+      "button": "View diff",
+      "title": "Grant diff",
+      "subjectPlaceholder": "Select or type a subject ID",
+      "groupsPlaceholder": "Groups the user belongs to (multiple)",
+      "groupsHint": "The frontend only sees grant records. Pick the user's groups to compute the group grant and final level.",
+      "empty": "No grants to compare",
+      "noGrant": "No grant",
+      "columns": {
+        "menu": "Menu",
+        "group": "Group grant",
+        "personal": "Personal grant",
+        "final": "Final level"
+      },
+      "legendOverride": "Granted by a group but overridden by personal NONE",
+      "legendExtra": "Extra personal grant"
+    },
     "batch": {
       "button": "Batch grant",
       "title": "Batch grant",
@@ -408,12 +502,28 @@
       "iconPlaceholder": "e.g. Tickets",
       "sortNo": "Sort order",
       "zone": "Zone",
-      "zonePlaceholder": "e.g. WORK"
+      "zonePlaceholder": "Select a zone"
     },
+    "zone": {
+      "none": "Not set",
+      "PUBLIC": "PUBLIC",
+      "WORK": "WORK",
+      "OPS": "OPS",
+      "opsNotRecommended": "OPS (not recommended)",
+      "opsWarning": "OPS is reserved for operations menus. Use PUBLIC or WORK for business menus.",
+      "parentMismatch": "The parent menu is in the {zone} zone; child menus must use the same zone."
+    },
+    "submitFailed": "Submit failed. Please check the form values.",
     "validation": {
       "menuKeyRequired": "Please enter a menu key",
       "titleKeyRequired": "Please enter a title key"
     }
+  },
+  "iconPicker": {
+    "placeholder": "Choose an icon",
+    "search": "Search icons",
+    "empty": "No matching icons",
+    "clear": "Clear icon"
   },
   "approvers": {
     "title": "Approvers",
@@ -461,15 +571,30 @@
   "accessRequests": {
     "title": "Access requests",
     "pendingCount": "{total} pending",
+    "scopeFilter": {
+      "all": "All"
+    },
+    "steps": {
+      "submitted": "Requested",
+      "approval": "Approval",
+      "effective": "Grant active",
+      "revoked": "Grant revoked"
+    },
     "empty": "No pending access requests",
     "loadFailed": "Failed to load access requests.",
     "requestType": {
       "grant": "Grant",
       "revoke": "Revoke"
     },
+    "approverScope": {
+      "PRIMARY": "Business approval",
+      "FALLBACK": "IT fallback",
+      "OTHER": "Other"
+    },
     "columns": {
       "username": "Applicant",
       "requestType": "Type",
+      "approverScope": "Approver scope",
       "serverId": "Server",
       "menuKey": "Menu key",
       "reason": "Reason",
@@ -486,6 +611,142 @@
     "note": "Approval note",
     "notePlaceholder": "Optional note (up to 200 characters)",
     "approveSuccess": "Request approved",
-    "rejectSuccess": "Request rejected"
+    "rejectSuccess": "Request rejected",
+    "decisionFailed": "The action failed. Please try again later.",
+    "cooldownHint": "If this is a cooldown restriction, retry after the remaining days."
+  },
+  "dashboard": {
+    "servers": "Servers",
+    "clients": "Clients",
+    "grants": "Grants",
+    "pendingRequests": "Pending requests",
+    "auditStatusChart": "Audit status codes (last 100)",
+    "subjectTypeChart": "Grant subject types",
+    "status2xx": "2xx success",
+    "status4xx": "4xx client error",
+    "status5xx": "5xx server error",
+    "loadFailed": "Failed to load dashboard data."
+  },
+  "profile": {
+    "title": "Profile",
+    "username": "Username",
+    "loginServer": "Login server",
+    "managedServers": "Managed servers",
+    "permissions": "Permissions",
+    "allPermissions": "All permissions",
+    "tokenExpiresAt": "Token expires at",
+    "myMenus": "My menus",
+    "loadFailed": "Failed to load the profile.",
+    "mfa": {
+      "title": "Two-factor authentication",
+      "status": "Status",
+      "enabled": "Enabled",
+      "disabled": "Disabled",
+      "enabledHint": "Two-factor authentication is on. Signing in requires the 6-digit code from your authenticator app.",
+      "disabledHint": "When enabled, signing in also requires a 6-digit code from your authenticator app.",
+      "enable": "Enable two-factor authentication",
+      "enrollConfirm": "A new secret will be generated; authenticators set up elsewhere will stop working. Continue?",
+      "disable": "Disable two-factor authentication",
+      "secret": "Secret",
+      "otpauthUrl": "otpauth URL",
+      "scanHint": "Enter the secret manually in your authenticator app, or import the otpauth URL above.",
+      "codePlaceholder": "6-digit code",
+      "verify": "Verify and enable",
+      "codeInvalid": "Please enter the 6-digit numeric code.",
+      "enrollFailed": "Could not start enrollment. Please try again later.",
+      "verifyFailed": "The code could not be verified. Please try again.",
+      "disableFailed": "Could not disable two-factor authentication. Please try again.",
+      "verifySuccess": "Two-factor authentication enabled",
+      "disableSuccess": "Two-factor authentication disabled"
+    }
+  },
+  "help": {
+    "title": "Help",
+    "hint": "Content is stored only in this browser's localStorage and is never uploaded.",
+    "placeholder": "Write usage notes, FAQ entries…",
+    "save": "Save",
+    "clear": "Clear",
+    "saved": "Help content saved"
+  },
+  "about": {
+    "version": "Version",
+    "description": "IBM i REST API console: manage servers, clients, access control and audit logs in one place.",
+    "techStack": "Tech stack",
+    "role": {
+      "vue": "Frontend framework",
+      "router": "Routing and menus",
+      "pinia": "State management",
+      "i18n": "Internationalization",
+      "element": "UI component library",
+      "echarts": "Dashboard charts",
+      "editor": "Rich text editor on the help page",
+      "vite": "Dev server and bundler",
+      "vitest": "Unit testing",
+      "playwright": "End-to-end testing"
+    }
+  },
+  "tools": {
+    "browser": {
+      "selectServer": "Select a server",
+      "selectLibrary": "Select a library",
+      "selectTable": "Select a table",
+      "loadServersFailed": "Failed to load servers.",
+      "loadLibrariesFailed": "Failed to load libraries.",
+      "loadTablesFailed": "Failed to load tables.",
+      "loadFailed": "Failed to load table data.",
+      "resultTitle": "Result",
+      "total": "{total} rows",
+      "empty": "Select a server, library and table",
+      "noData": "No data"
+    },
+    "query": {
+      "filterPlaceholder": "Filter the loaded rows",
+      "matched": "{shown} / {total} matched"
+    },
+    "modules": {
+      "selectServer": "Select a server",
+      "selectServerHint": "Select a server first",
+      "tabs": {
+        "orders": "Orders",
+        "customers": "Customers"
+      },
+      "unavailable": "Unavailable",
+      "unavailableHint": "The server does not declare the {capability} capability.",
+      "forbidden": "Authorization required",
+      "forbiddenHint": "This account is not allowed to read this module (403).",
+      "loadFailed": "Failed to load module data.",
+      "loadServersFailed": "Failed to load servers.",
+      "empty": "No records",
+      "columns": {
+        "orderId": "Order ID",
+        "customerId": "Customer ID",
+        "status": "Status",
+        "amount": "Amount",
+        "createdAt": "Created at",
+        "version": "Version",
+        "name": "Name",
+        "region": "Region",
+        "creditLimit": "Credit limit"
+      },
+      "status": {
+        "OPEN": "Open",
+        "SHIPPED": "Shipped",
+        "CLOSED": "Closed"
+      }
+    }
+  },
+  "routes": {
+    "title": "Routes",
+    "searchPlaceholder": "Search by name / path / title / icon",
+    "empty": "No matching routes",
+    "yes": "Yes",
+    "no": "No",
+    "columns": {
+      "name": "Name",
+      "path": "Path",
+      "titleKey": "Title key",
+      "cached": "Cached",
+      "icon": "Icon"
+    }
   }
 }

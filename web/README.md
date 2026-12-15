@@ -17,6 +17,18 @@ npm install
 npm run dev     # http://localhost:5174
 npm run build   # 产物输出到 dist/
 npm run preview # 本地预览构建产物
+npm run check   # 校验 i18n 中英文 key
+npm run lint    # ESLint（flat config + eslint-plugin-vue）
+npm run format  # Prettier 格式化
+npm test        # Vitest 单元测试
+```
+
+端到端 / 视觉快照测试使用 Playwright：
+
+```bash
+npx playwright install   # 首次运行前安装浏览器
+npm run test:e2e         # 需要后端（http://localhost:8080）已启动
+npx playwright test e2e/visual.spec.js --update-snapshots   # 更新视觉基线
 ```
 
 开发端口为 **5174**（ibmiops 占用 5173），Vite 已配置代理：`/api` -> `http://localhost:8080`。

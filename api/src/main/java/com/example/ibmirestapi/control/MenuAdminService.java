@@ -7,6 +7,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
 import java.util.ArrayList;
@@ -33,7 +34,9 @@ public class MenuAdminService {
             "MENU_KEY, PARENT_KEY, TITLE_KEY, PATH, ICON, SORT_NO, ZONE, ENABLED";
 
     private final JdbcTemplate controlJdbcTemplate;
+    private final AccessEpochService accessEpochService;
 
+    @Transactional("controlTransactionManager")
     public Map<String, Object> create(MenuRequest request, String admin) {
         if (request == null) {
             throw new ApiException(ErrorCode.INVALID_REQUEST, "Request body is required");
@@ -57,6 +60,9 @@ public class MenuAdminService {
         }
 
         String zone = normalizeZone(request.getZone());
+        if (parentKey != null) {
+            requireParentZone(parentKey, zone);
+        }
         String enabled = normalizeEnabled(request.getEnabled(), "Y");
         Integer sortNo = request.getSortNo() == null ? 0 : request.getSortNo();
         String path = trimToNull(request.getPath());
@@ -69,6 +75,7 @@ public class MenuAdminService {
                 menuKey, parentKey, titleKey, path, icon, sortNo, zone, enabled);
 
         log.info("audit menu-create admin={} menu={} parent={}", admin, menuKey, parentKey);
+        accessEpochService.bump();
         return toMenu(find(menuKey));
     }
 
@@ -76,6 +83,7 @@ public class MenuAdminService {
      * Partial update. Only keys present in {@code patch} are changed; an
      * explicit {@code null} (or blank) parentKey/path/icon clears the column.
      */
+    @Transactional("controlTransactionManager")
     public Map<String, Object> update(String menuKey, Map<String, Object> patch, String admin) {
         Map<String, Object> existing = find(menuKey);
         String key = String.valueOf(existing.get("MENU_KEY"));
@@ -83,6 +91,8 @@ public class MenuAdminService {
             patch = Map.of();
         }
 
+        String currentZone = zoneOf(existing);
+        String newZone = currentZone;
         List<String> sets = new ArrayList<>();
         List<Object> args = new ArrayList<>();
 
@@ -127,12 +137,23 @@ public class MenuAdminService {
             if (!StringUtils.hasText(text(patch.get("zone")))) {
                 throw new ApiException(ErrorCode.INVALID_REQUEST, "zone 不能为空");
             }
+            newZone = normalizeZone(text(patch.get("zone")));
             sets.add("ZONE = ?");
-            args.add(normalizeZone(text(patch.get("zone"))));
+            args.add(newZone);
         }
         if (patch.containsKey("enabled")) {
             sets.add("ENABLED = ?");
             args.add(normalizeEnabled(text(patch.get("enabled")), null));
+        }
+
+        String effectiveParent = patch.containsKey("parentKey")
+                ? trimToNull(patch.get("parentKey"))
+                : trimToNull(existing.get("PARENT_KEY"));
+        if (effectiveParent != null) {
+            requireParentZone(effectiveParent, newZone);
+        }
+        if (!newZone.equals(currentZone)) {
+            requireChildrenZone(key, newZone);
         }
 
         if (!sets.isEmpty()) {
@@ -141,10 +162,12 @@ public class MenuAdminService {
                     "UPDATE MENU SET " + String.join(", ", sets) + " WHERE MENU_KEY = ?",
                     args.toArray());
             log.info("audit menu-update admin={} menu={} fields={}", admin, key, sets.size());
+            accessEpochService.bump();
         }
         return toMenu(find(key));
     }
 
+    @Transactional("controlTransactionManager")
     public void delete(String menuKey, String admin) {
         Map<String, Object> existing = find(menuKey);
         String key = String.valueOf(existing.get("MENU_KEY"));
@@ -161,6 +184,7 @@ public class MenuAdminService {
         }
 
         controlJdbcTemplate.update("DELETE FROM MENU WHERE MENU_KEY = ?", key);
+        accessEpochService.bump();
         log.info("audit menu-delete admin={} menu={}", admin, key);
     }
 
@@ -220,7 +244,42 @@ public class MenuAdminService {
     private String normalizeZone(String zone) {
         String value = StringUtils.hasText(zone) ? zone.trim().toUpperCase() : "WORK";
         checkLength(value, 16, "zone");
+        if (!"WORK".equals(value) && !"PUBLIC".equals(value)) {
+            throw new ApiException(ErrorCode.INVALID_REQUEST, "zone 只能是 PUBLIC 或 WORK");
+        }
         return value;
+    }
+
+    private String zoneOf(Map<String, Object> row) {
+        Object value = row.get("ZONE");
+        return value == null || !StringUtils.hasText(String.valueOf(value))
+                ? "WORK"
+                : String.valueOf(value).trim().toUpperCase();
+    }
+
+    /**
+     * A child must stay in the same ZONE as its parent: PUBLIC menus are open
+     * to everyone, WORK menus go through the access-request flow.
+     */
+    private void requireParentZone(String parentKey, String zone) {
+        String parentZone = zoneOf(find(parentKey));
+        if (!parentZone.equals(zone)) {
+            throw new ApiException(ErrorCode.INVALID_REQUEST,
+                    "子菜单 ZONE(" + zone + ") 必须与父菜单 " + parentKey + " 的 ZONE(" + parentZone + ") 一致");
+        }
+    }
+
+    private void requireChildrenZone(String menuKey, String zone) {
+        List<Map<String, Object>> children = controlJdbcTemplate.queryForList(
+                "SELECT MENU_KEY, ZONE FROM MENU WHERE UPPER(PARENT_KEY) = UPPER(?)", menuKey);
+        for (Map<String, Object> child : children) {
+            String childZone = zoneOf(child);
+            if (!childZone.equals(zone)) {
+                throw new ApiException(ErrorCode.INVALID_REQUEST,
+                        "菜单 " + menuKey + " 的 ZONE(" + zone + ") 与子菜单 "
+                                + child.get("MENU_KEY") + " 的 ZONE(" + childZone + ") 不一致");
+            }
+        }
     }
 
     private String normalizeEnabled(String enabled, String defaultValue) {

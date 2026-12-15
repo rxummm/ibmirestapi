@@ -10,9 +10,11 @@ import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 /**
@@ -26,6 +28,9 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class MenuService {
 
+    public static final String ZONE_PUBLIC = "PUBLIC";
+    public static final String ZONE_WORK = "WORK";
+
     private final ServerProperties serverProperties;
     private final AccessGrantService accessGrantService;
 
@@ -38,14 +43,18 @@ public class MenuService {
             return capabilityMenus(server);
         }
 
-        List<Map<String, Object>> menus = accessGrantService.enabledMenus().stream()
+        List<Map<String, Object>> allMenus = accessGrantService.enabledMenus();
+        List<Map<String, Object>> menus = allMenus.stream()
                 // ACTION rows are button permissions, not navigation entries.
                 .filter(menu -> !"ACTION".equalsIgnoreCase(String.valueOf(menu.get("MENU_TYPE"))))
+                // Users only navigate the PUBLIC and WORK zones.
+                .filter(this::visibleToUser)
                 .collect(Collectors.toList());
         if (menus.isEmpty()) {
             return capabilityMenus(server);
         }
-        return buildTree(menus, accessGrantService.effectiveLevels(username), false);
+        Map<String, Integer> levels = withPublicZone(allMenus, accessGrantService.effectiveLevels(username));
+        return buildTree(menus, levels, false);
     }
 
     /**
@@ -74,18 +83,71 @@ public class MenuService {
         if (server == null) {
             throw new ApiException(ErrorCode.SERVER_NOT_FOUND, "Unknown server: " + serverId);
         }
+        List<Map<String, Object>> menus = accessGrantService.enabledMenus();
         if (!accessGrantService.aclConfigured()) {
             // No ACL yet: every menu is open, so there is nothing to request.
             Map<String, Integer> levels = new LinkedHashMap<>();
-            accessGrantService.enabledMenus()
-                    .forEach(menu -> levels.put(String.valueOf(menu.get("MENU_KEY")), 2));
+            menus.forEach(menu -> levels.put(String.valueOf(menu.get("MENU_KEY")), 2));
             return levels;
         }
-        return accessGrantService.effectiveLevels(username);
+        return withPublicZone(menus, accessGrantService.effectiveLevels(username));
     }
 
     public boolean aclConfigured() {
         return accessGrantService.aclConfigured();
+    }
+
+    /**
+     * PUBLIC menus are usable by everyone, regardless of grants, and keep
+     * their ancestors visible so the tree stays connected.
+     */
+    private Map<String, Integer> withPublicZone(List<Map<String, Object>> menus,
+                                               Map<String, Integer> levels) {
+        Map<String, Map<String, Object>> byKey = new LinkedHashMap<>();
+        menus.forEach(row -> byKey.put(String.valueOf(row.get("MENU_KEY")).toUpperCase(), row));
+
+        Map<String, Integer> result = new LinkedHashMap<>(levels);
+        for (Map<String, Object> row : menus) {
+            if (!isPublic(row)) {
+                continue;
+            }
+            result.put(String.valueOf(row.get("MENU_KEY")), 2);
+
+            String parent = parentKey(row);
+            Set<String> seen = new HashSet<>();
+            while (parent != null && seen.add(parent.toUpperCase())) {
+                Map<String, Object> parentRow = byKey.get(parent.toUpperCase());
+                if (parentRow == null) {
+                    break;
+                }
+                result.merge(String.valueOf(parentRow.get("MENU_KEY")), 1, Math::max);
+                parent = parentKey(parentRow);
+            }
+        }
+        return result;
+    }
+
+    private boolean visibleToUser(Map<String, Object> menu) {
+        String zone = zone(menu);
+        return ZONE_PUBLIC.equals(zone) || ZONE_WORK.equals(zone);
+    }
+
+    private boolean isPublic(Map<String, Object> menu) {
+        return ZONE_PUBLIC.equals(zone(menu));
+    }
+
+    private String zone(Map<String, Object> menu) {
+        Object value = menu.get("ZONE");
+        return value == null || String.valueOf(value).trim().isEmpty()
+                ? ZONE_WORK
+                : String.valueOf(value).trim().toUpperCase();
+    }
+
+    private String parentKey(Map<String, Object> menu) {
+        Object value = menu.get("PARENT_KEY");
+        return value == null || String.valueOf(value).trim().isEmpty()
+                ? null
+                : String.valueOf(value);
     }
 
     private List<MenuNode> buildTree(List<Map<String, Object>> rows,

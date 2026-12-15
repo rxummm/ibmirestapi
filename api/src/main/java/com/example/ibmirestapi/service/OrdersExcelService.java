@@ -100,6 +100,31 @@ public class OrdersExcelService {
     }
 
     /**
+     * Import template: the same header as the export plus one example row.
+     */
+    public byte[] template() {
+        try (Workbook workbook = new XSSFWorkbook();
+             ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+            Sheet sheet = workbook.createSheet("orders");
+            Row header = sheet.createRow(0);
+            for (int i = 0; i < HEADERS.length; i++) {
+                header.createCell(i).setCellValue(HEADERS[i]);
+            }
+            Row sample = sheet.createRow(1);
+            sample.createCell(0).setCellValue(1001);
+            sample.createCell(1).setCellValue(501);
+            sample.createCell(2).setCellValue("OPEN");
+            sample.createCell(3).setCellValue(120.50);
+            sample.createCell(4).setCellValue("2024-01-02T03:04:05");
+
+            workbook.write(out);
+            return out.toByteArray();
+        } catch (IOException e) {
+            throw new ApiException(ErrorCode.IBM_I_ERROR, "Excel template generation failed", e);
+        }
+    }
+
+    /**
      * Imports rows from the first sheet. Bad rows are skipped and reported in
      * {@code errors} (row number + reason); successful rows are still inserted.
      */
@@ -141,10 +166,11 @@ public class OrdersExcelService {
                 }
                 total++;
                 int rowNumber = i + 1;
+                Map<String, Object> values = rowValues(row, columns);
                 try {
-                    parsed.add(new ParsedRow(rowNumber, parseRow(row, columns)));
+                    parsed.add(new ParsedRow(rowNumber, parseRow(row, columns), values));
                 } catch (RuntimeException e) {
-                    errors.add(error(rowNumber, e.getMessage()));
+                    errors.add(error(rowNumber, e.getMessage(), values));
                 }
             }
         } catch (IOException e) {
@@ -161,7 +187,7 @@ public class OrdersExcelService {
                 ordersMapper.insert(row.order);
                 imported++;
             } catch (RuntimeException e) {
-                errors.add(error(row.rowNumber, "Insert failed: " + rootMessage(e)));
+                errors.add(error(row.rowNumber, "Insert failed: " + rootMessage(e), row.values));
             }
         }
         int failed = total - imported;
@@ -287,11 +313,23 @@ public class OrdersExcelService {
         return true;
     }
 
-    private Map<String, Object> error(int rowNumber, String reason) {
+    private Map<String, Object> error(int rowNumber, String reason, Map<String, Object> values) {
         Map<String, Object> error = new LinkedHashMap<>();
         error.put("row", rowNumber);
         error.put("reason", reason == null ? "Unknown error" : reason);
+        error.put("values", values == null ? new LinkedHashMap<>() : values);
         return error;
+    }
+
+    /** Raw cell text of the row, keyed by the template header names. */
+    private Map<String, Object> rowValues(Row row, Map<String, Integer> columns) {
+        Map<String, Object> values = new LinkedHashMap<>();
+        for (String header : HEADERS) {
+            if (columns.containsKey(header)) {
+                values.put(header, text(cell(row, columns, header)));
+            }
+        }
+        return values;
     }
 
     private String rootMessage(Throwable throwable) {
@@ -309,10 +347,12 @@ public class OrdersExcelService {
     private static final class ParsedRow {
         private final int rowNumber;
         private final Order order;
+        private final Map<String, Object> values;
 
-        private ParsedRow(int rowNumber, Order order) {
+        private ParsedRow(int rowNumber, Order order, Map<String, Object> values) {
             this.rowNumber = rowNumber;
             this.order = order;
+            this.values = values;
         }
     }
 

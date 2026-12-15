@@ -11,6 +11,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 import org.springframework.util.StringUtils;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -42,6 +43,8 @@ public class OrdersController {
 
     private final OrdersMapper ordersMapper;
     private final OrdersExcelService ordersExcelService;
+    private final OrderHistoryService orderHistoryService;
+    private final OrderAttachmentService orderAttachmentService;
 
     @GetMapping("/orders")
     @PreAuthorize("@perm.can('orders.list')")
@@ -121,11 +124,13 @@ public class OrdersController {
     @PreAuthorize("@perm.can('orders.edit')")
     public ApiResponse<Order> update(@PathVariable String serverId,
                                      @PathVariable Integer orderId,
-                                     @RequestBody Map<String, Object> body) {
+                                     @RequestBody Map<String, Object> body,
+                                     JwtAuthenticationToken authentication) {
         Order order = ordersMapper.selectById(orderId);
         if (order == null) {
             throw new ApiException(ErrorCode.INVALID_REQUEST, "Order not found: " + orderId);
         }
+        Order before = snapshot(order);
         if (body.containsKey("status")) {
             String status = body.get("status") == null
                     ? "" : String.valueOf(body.get("status")).trim().toUpperCase(Locale.ROOT);
@@ -162,7 +167,16 @@ public class OrdersController {
             throw new ApiException(ErrorCode.OPTIMISTIC_LOCK_CONFLICT,
                     "Order " + orderId + " was modified by another request; reload and retry");
         }
+        orderHistoryService.record(before, order, authentication.getToken().getSubject());
         return ApiResponse.ok(order);
+    }
+
+    @GetMapping("/orders/{orderId}/history")
+    @PreAuthorize("@perm.can('orders.list')")
+    public ApiResponse<List<OrderHistory>> history(@PathVariable String serverId,
+                                                   @PathVariable Integer orderId) {
+        requireOrder(orderId);
+        return ApiResponse.ok(orderHistoryService.history(orderId));
     }
 
     @PostMapping("/orders/batch-delete")
@@ -202,12 +216,96 @@ public class OrdersController {
         return response.body(export.getData());
     }
 
+    @GetMapping("/orders/import-template")
+    @PreAuthorize("@perm.can('orders.import')")
+    public ResponseEntity<byte[]> importTemplate(@PathVariable String serverId) {
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=orders-import-template.xlsx")
+                .contentType(MediaType.parseMediaType(
+                        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))
+                .body(ordersExcelService.template());
+    }
+
     @PostMapping(value = "/orders/import", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     @PreAuthorize("@perm.can('orders.import')")
     public ApiResponse<Map<String, Object>> importOrders(
             @PathVariable String serverId,
             @RequestParam("file") MultipartFile file) throws IOException {
         return ApiResponse.ok(ordersExcelService.importOrders(file.getInputStream()));
+    }
+
+    @GetMapping("/orders/{orderId}/attachments")
+    @PreAuthorize("@perm.can('orders.list')")
+    public ApiResponse<List<OrderAttachment>> attachments(@PathVariable String serverId,
+                                                          @PathVariable Integer orderId) {
+        requireOrder(orderId);
+        return ApiResponse.ok(orderAttachmentService.list(orderId));
+    }
+
+    @PostMapping(value = "/orders/{orderId}/attachments", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @PreAuthorize("@perm.can('orders.edit')")
+    public ApiResponse<OrderAttachment> uploadAttachment(
+            @PathVariable String serverId,
+            @PathVariable Integer orderId,
+            @RequestParam("file") MultipartFile file,
+            JwtAuthenticationToken authentication) {
+        requireOrder(orderId);
+        return ApiResponse.ok(orderAttachmentService.upload(
+                orderId, file, authentication.getToken().getSubject()));
+    }
+
+    @GetMapping("/orders/{orderId}/attachments/{attachmentId}")
+    @PreAuthorize("@perm.can('orders.list')")
+    public ResponseEntity<byte[]> downloadAttachment(@PathVariable String serverId,
+                                                     @PathVariable Integer orderId,
+                                                     @PathVariable String attachmentId) {
+        requireOrder(orderId);
+        OrderAttachmentService.DownloadedAttachment download =
+                orderAttachmentService.download(orderId, attachmentId);
+        String contentType = StringUtils.hasText(download.getContentType())
+                ? download.getContentType() : MediaType.APPLICATION_OCTET_STREAM_VALUE;
+        return ResponseEntity.ok()
+                .contentType(MediaType.parseMediaType(contentType))
+                .header(HttpHeaders.CONTENT_DISPOSITION,
+                        "attachment; filename=\"" + headerFilename(download.getFilename()) + "\"")
+                .body(download.getContent());
+    }
+
+    @DeleteMapping("/orders/{orderId}/attachments/{attachmentId}")
+    @PreAuthorize("@perm.can('orders.edit')")
+    public ApiResponse<Map<String, Object>> deleteAttachment(@PathVariable String serverId,
+                                                             @PathVariable Integer orderId,
+                                                             @PathVariable String attachmentId) {
+        requireOrder(orderId);
+        orderAttachmentService.delete(orderId, attachmentId);
+        return ApiResponse.ok(Map.of("deleted", 1));
+    }
+
+    private void requireOrder(Integer orderId) {
+        if (orderId == null || orderId <= 0) {
+            throw new ApiException(ErrorCode.INVALID_REQUEST, "orderId must be > 0");
+        }
+        if (ordersMapper.selectById(orderId) == null) {
+            throw new ApiException(ErrorCode.INVALID_REQUEST, "Order not found: " + orderId);
+        }
+    }
+
+    private Order snapshot(Order order) {
+        Order copy = new Order();
+        copy.setOrderId(order.getOrderId());
+        copy.setCustomerId(order.getCustomerId());
+        copy.setStatus(order.getStatus());
+        copy.setAmount(order.getAmount());
+        copy.setCreatedAt(order.getCreatedAt());
+        copy.setVersion(order.getVersion());
+        return copy;
+    }
+
+    private String headerFilename(String filename) {
+        if (filename == null) {
+            return "attachment";
+        }
+        return filename.replace("\"", "_").replace("\r", "_").replace("\n", "_");
     }
 
     private QueryWrapper<Order> filter(String status, Integer customerId, Integer orderId,

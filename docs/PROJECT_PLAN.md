@@ -3,7 +3,7 @@
 > 状态：初稿（方向约定）
 > 更新日期：2026-12-13
 > 适用范围：访问 IBM i (AS/400) 并对外提供 REST API 的项目
-> 相关文档：`API_CONVENTIONS.md`（接口约定）、`ERROR_CODES.md`（错误码）、`ADD_MENU_GUIDE.md`（新增菜单指南）、`TABLE_WHITELIST.md`（表白名单）、`DEPLOYMENT.md`（部署）、`MCP.md`（MCP 与 AI 调用）、`GITHUB.md`（建仓与推送）、`ADMIN_CONSOLE.md`（管理台设计）、`WEB_UI_REFERENCE.md`（前端布局/样式/i18n 参考）、`TAGS_VIEW_SPEC.md`（标签缓存规范）、`USER_PORTAL.md`（用户门户设计）、`PAGINATION.md`（分页分析）、`FEATURE_GAP.md`（功能差距）、`CODE_REVIEW_202612141231.md`（代码审查）
+> 相关文档：`API_CONVENTIONS.md`（接口约定）、`ERROR_CODES.md`（错误码）、`ADD_MENU_GUIDE.md`（新增菜单指南）、`TABLE_WHITELIST.md`（表白名单）、`FRONTEND_TYPESCRIPT_MIGRATION.md`（前端 TS 迁移方案）、`DEPLOYMENT.md`（部署）、`MCP.md`（MCP 与 AI 调用）、`GITHUB.md`（建仓与推送）、`ADMIN_CONSOLE.md`（管理台设计）、`WEB_UI_REFERENCE.md`（前端布局/样式/i18n 参考）、`TAGS_VIEW_SPEC.md`（标签缓存规范）、`USER_PORTAL.md`（用户门户设计）、`PAGINATION.md`（分页分析）、`FEATURE_GAP.md`（功能差距）、`CODE_REVIEW_202612141231.md`（代码审查）
 
 ---
 
@@ -523,7 +523,7 @@ ibmiops 前端 ──> ibmiops 后端 ──┐
 | ibmiops 改密 | 本人改密，需当前密码 |
 | ibmiops client ACL | 四台服务器全部授权 |
 | 管理台服务器选择 | 管理 token 覆盖全部已注册服务器，重置页可下拉切换 |
-| ibmiops 定位 | 内部测试台，上线初期内网保留 |
+| ibmiops | 已下线；功能迁入 5174「工具」分组，代码保留不再部署 |
 | 用户门户 | 新建独立项目 `ibmiportal`（最终 C 方案：按用户/组精细菜单权限，见 `USER_PORTAL.md`） |
 
 ### 待补充
@@ -617,12 +617,39 @@ ibmiops 前端 ──> ibmiops 后端 ──┐
 23. 元数据缓存、慢查询日志、连接池调优。
 24. 版本化发布（tag、CHANGELOG、Release Notes）。
 
+### 下一轮候选（新增）
+
+- ✅ **下线 5173 / 8081**：数据浏览、通用查询、模块测试已迁入 5174 的“工具”分组；Swagger + `.http` 作为测试手段保留。
+- `.http` 示例已在 `api/http/examples.http`。
+- 共享组件包 `@ibmi/ui`：**保留在 `D:\AS400\ibmi-ui` 作为参考实现**，不接入、不复制，也不引入 registry / submodule / monorepo；后续 `web` 与 `portal` 的公共组件保持尽量一致、各自维护。
+- 文档站放入 5174（仅管理员）。
+- 移动/平板适配（暂缓）。
+
+### 当前批次（进行中）
+
+- API：固定 JWT 密钥、控制库事务、权限即时失效、限流/幂等/ETag、用户偏好、TOTP MFA、索引、结构化日志
+- web：ESLint/Prettier、偏好持久化、MFA 界面、错误边界、表单草稿
+- portal：ESLint/Prettier、偏好持久化、错误边界、表单草稿、附件预览
+- MCP：resources/prompts、工具注解、输出截断、注入防护
+
+### 之后的批次（可做，待当前批次完成）
+
+- MCP 工具级调用审计（记录 tool name 到审计）
+- Java Checkstyle
+- 双 token（access + refresh）与 `kid` 轮换
+- 控制库 DDL 版本化迁移（Flyway 式）
+- 通知 SSE
+- 告警规则
+- MCP 交互式 OAuth
+
 ### 不建议现在做
 
 - **角色（Role）体系**：组 + 授权表已够用，再加角色会多一份成员关系。
 - **虚拟滚动**：单页上限 100，keyset 已解决深分页。
 - **微服务拆分**：当前单服务 + BFF 足够。
 - **自研审批流引擎**：先跑通简单审批。
+
+> 文档站：暂不做。后续计划放在 **5174 管理台内，仅管理员可访问**（不是独立站点）。
 
 ---
 

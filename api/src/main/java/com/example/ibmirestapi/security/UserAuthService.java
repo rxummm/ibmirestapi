@@ -11,7 +11,10 @@ import com.example.ibmirestapi.web.dto.UserPasswordChangeRequest;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.oauth2.jwt.JwtDecoder;
+import org.springframework.security.oauth2.jwt.JwtException;
 import org.springframework.stereotype.Service;
+import org.springframework.util.StringUtils;
 
 import java.time.Duration;
 import java.util.ArrayList;
@@ -41,9 +44,12 @@ public class UserAuthService {
     private final MenuService menuService;
     private final IbmAuthenticator ibmAuthenticator;
     private final TokenService tokenService;
+    private final JwtDecoder jwtDecoder;
+    private final TokenRevocationService tokenRevocationService;
     private final AttemptLimiter attemptLimiter;
+    private final MfaService mfaService;
 
-    public UserLoginResponse login(String serverId, String username, char[] password) {
+    public UserLoginResponse login(String serverId, String username, char[] password, String otp) {
         ServerProperties.ServerDef server = serverProperties.getServers().get(serverId);
         if (server == null) {
             throw new ApiException(ErrorCode.SERVER_NOT_FOUND, "Unknown server: " + serverId);
@@ -64,6 +70,18 @@ public class UserAuthService {
             throw new ApiException(ErrorCode.INVALID_CREDENTIALS, "用户名或密码不正确");
         }
         attemptLimiter.reset(key);
+
+        if (mfaService.isEnabled(user)) {
+            if (!StringUtils.hasText(otp)) {
+                log.warn("audit user-login user={} server={} result=mfa-required", user, serverId);
+                throw new ApiException(ErrorCode.MFA_REQUIRED, "请输入动态验证码");
+            }
+            if (!mfaService.verifyCode(user, otp)) {
+                attemptLimiter.recordFailure(key);
+                log.warn("audit user-login user={} server={} result=mfa-failure", user, serverId);
+                throw new ApiException(ErrorCode.INVALID_CREDENTIALS, "动态验证码不正确");
+            }
+        }
 
         UserLoginResponse response = issueUserToken(user, serverId, server);
         log.info("audit user-login user={} server={} result=success", user, serverId);
@@ -114,7 +132,8 @@ public class UserAuthService {
                         || canWrite || menuService.aclConfigured())
                 .collect(Collectors.toList());
 
-        Duration ttl = securityProperties.getJwt().getTtl();
+        SecurityProperties.Jwt jwtProperties = securityProperties.getJwt();
+        Duration ttl = jwtProperties.getTtl();
         String token = tokenService.encodeToken(
                 user,
                 scopes,
@@ -122,8 +141,70 @@ public class UserAuthService {
                 ttl,
                 Map.of("type", "user", "auth_server", serverId, "permissions", permissions));
 
+        Duration refreshTtl = jwtProperties.getRefreshTtl();
+        String refreshToken = tokenService.encodeToken(
+                user,
+                scopes,
+                List.of(serverId),
+                refreshTtl,
+                Map.of("type", "refresh", "auth_server", serverId));
+
         return new UserLoginResponse(token, "Bearer", ttl.toSeconds(), user, serverId,
-                String.join(" ", scopes), permissions);
+                String.join(" ", scopes), permissions, refreshToken, refreshTtl.toSeconds());
+    }
+
+    /**
+     * Exchanges a refresh token for a new access token and a rotated refresh
+     * token. The presented refresh token is revoked, so it cannot be reused.
+     */
+    public UserLoginResponse refreshToken(String rawToken) {
+        Jwt jwt = decode(rawToken);
+        if (!"refresh".equals(jwt.getClaimAsString("type"))) {
+            log.warn("audit user-refresh-token result=failure reason=not_a_refresh_token");
+            throw new ApiException(ErrorCode.UNAUTHORIZED, "Refresh token required");
+        }
+        String user = jwt.getSubject();
+        String serverId = jwt.getClaimAsString("auth_server");
+        ServerProperties.ServerDef server = serverId == null
+                ? null : serverProperties.getServers().get(serverId);
+        if (server == null || user == null) {
+            log.warn("audit user-refresh-token result=failure reason=invalid_token");
+            throw new ApiException(ErrorCode.UNAUTHORIZED, "Token cannot be refreshed");
+        }
+
+        tokenRevocationService.revoke(jwt.getId(), jwt.getExpiresAt());
+        UserLoginResponse response = issueUserToken(user, serverId, server);
+        log.info("audit user-refresh-token user={} server={} result=success", user, serverId);
+        return response;
+    }
+
+    /** Revokes whatever tokens the client presents on logout. */
+    public void logout(String bearerToken, String refreshToken) {
+        revokeQuietly(bearerToken);
+        revokeQuietly(refreshToken);
+    }
+
+    private void revokeQuietly(String token) {
+        if (!StringUtils.hasText(token)) {
+            return;
+        }
+        try {
+            Jwt jwt = jwtDecoder.decode(token);
+            tokenRevocationService.revoke(jwt.getId(), jwt.getExpiresAt());
+        } catch (JwtException | IllegalArgumentException ex) {
+            log.debug("Ignoring an invalid token on logout: {}", ex.getMessage());
+        }
+    }
+
+    private Jwt decode(String rawToken) {
+        if (!StringUtils.hasText(rawToken)) {
+            throw new ApiException(ErrorCode.UNAUTHORIZED, "Refresh token required");
+        }
+        try {
+            return jwtDecoder.decode(rawToken);
+        } catch (JwtException ex) {
+            throw new ApiException(ErrorCode.UNAUTHORIZED, "Token cannot be refreshed");
+        }
     }
 
     /**

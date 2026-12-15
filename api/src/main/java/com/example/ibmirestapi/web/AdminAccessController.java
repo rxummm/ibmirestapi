@@ -114,8 +114,8 @@ public class AdminAccessController {
     }
 
     @GetMapping("/requests")
-    public ApiResponse<List<Map<String, Object>>> requests() {
-        return ApiResponse.ok(accessRequestService.inbox());
+    public ApiResponse<List<Map<String, Object>>> requests(JwtAuthenticationToken authentication) {
+        return ApiResponse.ok(accessRequestService.inbox(authentication.getToken().getSubject()));
     }
 
     @PostMapping("/requests/{id}/approve")

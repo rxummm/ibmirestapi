@@ -1,31 +1,59 @@
 /**
- * 日期 / 时长格式化工具。
+ * 日期 / 数字格式化工具。
  * 页面只引用这些函数，避免在模板里散落格式化逻辑。
+ *
+ * 所有格式化统一走 Intl（DateTimeFormat / NumberFormat），
+ * locale 默认取当前 i18n 语言。
  */
+import { currentLocale } from '../i18n'
 
-/** 把后端返回的时间（ISO 字符串、毫秒/秒时间戳、数字字符串）格式化为本地时间。 */
-export function formatDateTime(value, locale) {
-  if (value === null || value === undefined || value === '') return ''
+/** 接受语言字符串、i18n 的 locale ref 或空值，统一解析成 BCP 47 语言标签。 */
+function resolveLocale(locale) {
+  if (typeof locale === 'string' && locale) return locale
+  if (locale && typeof locale === 'object' && typeof locale.value === 'string') {
+    return locale.value
+  }
+  return currentLocale()
+}
 
-  let date
+/** 把后端返回的时间（ISO 字符串、毫秒/秒时间戳、数字字符串）解析为 Date。 */
+function toDate(value) {
+  if (value instanceof Date) return value
   if (typeof value === 'number' || /^\d+$/.test(String(value))) {
     let ms = Number(value)
     // 秒级时间戳（JWT / Instant 常见）转成毫秒
     if (ms < 1e12) ms *= 1000
-    date = new Date(ms)
-  } else {
-    date = new Date(value)
+    return new Date(ms)
   }
+  return new Date(value)
+}
 
+const DATE_TIME_OPTIONS = { dateStyle: 'medium', timeStyle: 'medium' }
+
+/** 把后端返回的时间格式化为本地时间。 */
+export function formatDateTime(value, locale) {
+  if (value === null || value === undefined || value === '') return ''
+
+  const date = toDate(value)
   if (Number.isNaN(date.getTime())) return String(value)
-  return date.toLocaleString(locale)
+  return new Intl.DateTimeFormat(resolveLocale(locale), DATE_TIME_OPTIONS).format(date)
 }
 
 /** 把 JWT 中秒级 exp / iat / nbf 格式化为本地时间。 */
 export function formatEpochSeconds(value, locale) {
   const seconds = Number(value)
   if (!Number.isFinite(seconds)) return value === null || value === undefined ? '' : String(value)
-  return new Date(seconds * 1000).toLocaleString(locale)
+  return new Intl.DateTimeFormat(resolveLocale(locale), DATE_TIME_OPTIONS).format(
+    new Date(seconds * 1000),
+  )
+}
+
+/** 用 Intl.NumberFormat 格式化数字；无法解析时原样返回。 */
+export function formatNumber(value, options = {}, locale) {
+  if (value === null || value === undefined || value === '') return ''
+  const number = Number(value)
+  if (!Number.isFinite(number)) return String(value)
+  return new Intl.NumberFormat(resolveLocale(locale), options).format(number)
 }
 
 /** 把秒数格式化为 d HH:MM:SS（不足一天时省略天数）。 */

@@ -15,7 +15,20 @@
     "serverErrorSubtitle": "服务器出现异常，请稍后重试。",
     "backToConsole": "返回控制台",
     "backToPrevious": "返回上一步",
-    "networkError": "网络请求失败，请稍后重试"
+    "networkError": "网络请求失败，请稍后重试",
+    "noData": "暂无数据",
+    "confirm": "确定",
+    "confirmTitle": "操作确认",
+    "close": "关闭"
+  },
+  "errorBoundary": {
+    "title": "页面出错了",
+    "subtitle": "页面渲染时发生意外错误，请重新加载后再试。"
+  },
+  "table": {
+    "density": "行密度",
+    "densityDefault": "默认",
+    "densityCompact": "紧凑"
   },
   "header": {
     "home": "首页",
@@ -34,13 +47,32 @@
     "managedServers": "可管理服务器",
     "tokenRemaining": "登录令牌剩余有效时间",
     "tokenLeft": "令牌剩余 {time}",
+    "sessionExpired": "会话已过期，请重新登录",
     "logout": "退出",
     "logoutTitle": "退出登录",
-    "logoutConfirm": "退出后需要重新登录，确定退出吗？"
+    "logoutConfirm": "退出后需要重新登录，确定退出吗？",
+    "profile": "个人资料"
+  },
+  "commandPalette": {
+    "title": "命令面板",
+    "open": "搜索",
+    "placeholder": "搜索页面、服务器、客户端…",
+    "empty": "没有匹配结果",
+    "groups": {
+      "page": "页面",
+      "server": "服务器",
+      "client": "客户端"
+    },
+    "hint": {
+      "navigate": "上下选择",
+      "open": "回车打开",
+      "close": "Esc 关闭"
+    }
   },
   "menu": {
     "login": "登录",
     "home": "首页",
+    "dashboard": "仪表盘",
     "data": "数据浏览",
     "query": "通用查询",
     "orders": "订单",
@@ -49,6 +81,8 @@
     "servers": "服务器",
     "clients": "客户端",
     "tokenTool": "Token 工具",
+    "toolsGroup": "工具",
+    "moduleTest": "模块测试",
     "system": "系统信息",
     "audit": "审计日志",
     "access": "权限管理",
@@ -56,6 +90,9 @@
     "approvers": "审批人",
     "accessRequests": "权限申请",
     "passwordReset": "重置密码",
+    "routes": "路由管理",
+    "help": "帮助",
+    "about": "关于",
     "notFound": "页面不存在",
     "forbidden": "无权访问",
     "serverError": "服务器错误"
@@ -177,6 +214,8 @@
     "enabled": "启用",
     "disabled": "已禁用",
     "empty": "暂无客户端",
+    "filterKeyword": "按 ID / 授权范围 / 服务器筛选",
+    "noMatch": "没有匹配的客户端",
     "loadFailed": "加载客户端列表失败。",
     "serversLoadFailed": "加载服务器列表失败。",
     "secretNote": "客户端密钥仅在创建或轮换时显示一次，之后只显示掩码。",
@@ -208,6 +247,14 @@
     },
     "validation": {
       "clientIdRequired": "请输入客户端 ID"
+    }
+  },
+  "orders": {
+    "statusValue": {
+      "OPEN": "待处理",
+      "PROCESSING": "处理中",
+      "COMPLETED": "已完成",
+      "CANCELLED": "已取消"
     }
   },
   "tokens": {
@@ -264,11 +311,23 @@
     "filterStatus": "状态码",
     "filterTraceId": "Trace ID",
     "empty": "暂无审计记录",
+    "emptyFiltered": "没有匹配的审计记录",
     "loadFailed": "加载审计日志失败。",
     "detailEmpty": "（无详情）",
     "durationValue": "{value} ms",
     "exportCsv": "导出 CSV",
     "exportSuccess": "CSV 已开始下载",
+    "drawerTitle": "审计详情",
+    "traceTitle": "同一 Trace 的事件",
+    "traceCount": "共 {count} 个事件",
+    "traceEmpty": "该 Trace 暂无事件",
+    "traceLoadFailed": "加载 Trace 事件失败。",
+    "noTraceId": "该记录没有 Trace ID",
+    "copyTraceId": "复制 Trace ID",
+    "traceCopied": "Trace ID 已复制",
+    "copyFailed": "复制失败，请手动选择并复制。",
+    "openAccessRequests": "前往权限申请",
+    "openAccessGrants": "前往权限管理",
     "columns": {
       "id": "ID",
       "eventTime": "时间",
@@ -282,6 +341,20 @@
       "detail": "详情",
       "duration": "耗时"
     }
+  },
+  "savedViews": {
+    "select": "选择视图",
+    "save": "保存当前视图",
+    "delete": "删除视图",
+    "saveTitle": "保存筛选视图",
+    "namePlaceholder": "请输入视图名称",
+    "defaultName": "我的视图",
+    "nameRequired": "请输入视图名称",
+    "deleteTitle": "删除视图",
+    "deleteConfirm": "确定删除视图 {name} 吗？",
+    "saved": "视图已保存",
+    "deleted": "视图已删除",
+    "empty": "暂无已保存的视图"
   },
   "admin": {
     "brand": "IBM i 管理台"
@@ -337,6 +410,27 @@
     "createTitle": "新增授权",
     "createSuccess": "授权已创建",
     "submit": "提交",
+    "expiry": {
+      "permanent": "永久",
+      "inDays": "{days} 天"
+    },
+    "diff": {
+      "button": "查看差异",
+      "title": "授权差异",
+      "subjectPlaceholder": "选择或输入主体 ID",
+      "groupsPlaceholder": "该用户所属用户组（多选）",
+      "groupsHint": "前端只能读取授权记录；请选择该用户所属的用户组，用于计算组授权与最终 level。",
+      "empty": "没有可比较的授权记录",
+      "noGrant": "无授权",
+      "columns": {
+        "menu": "菜单",
+        "group": "组授权",
+        "personal": "个人授权",
+        "final": "最终 level"
+      },
+      "legendOverride": "组已授权，但个人 NONE 覆盖",
+      "legendExtra": "个人额外获得"
+    },
     "batch": {
       "button": "批量授权",
       "title": "批量授权",
@@ -408,12 +502,28 @@
       "iconPlaceholder": "如 Tickets",
       "sortNo": "排序号",
       "zone": "区域",
-      "zonePlaceholder": "如 WORK"
+      "zonePlaceholder": "请选择区域"
     },
+    "zone": {
+      "none": "未设置",
+      "PUBLIC": "PUBLIC",
+      "WORK": "WORK",
+      "OPS": "OPS",
+      "opsNotRecommended": "OPS（不推荐）",
+      "opsWarning": "OPS 区域保留给运维菜单，业务菜单请使用 PUBLIC 或 WORK。",
+      "parentMismatch": "上级菜单属于 {zone} 区域，子菜单需要与上级同区域。"
+    },
+    "submitFailed": "提交失败，请检查填写内容。",
     "validation": {
       "menuKeyRequired": "请输入菜单 Key",
       "titleKeyRequired": "请输入标题 Key"
     }
+  },
+  "iconPicker": {
+    "placeholder": "选择图标",
+    "search": "搜索图标",
+    "empty": "没有匹配的图标",
+    "clear": "清除图标"
   },
   "approvers": {
     "title": "审批人管理",
@@ -461,15 +571,30 @@
   "accessRequests": {
     "title": "权限申请审批",
     "pendingCount": "共 {total} 条待审批",
+    "scopeFilter": {
+      "all": "全部"
+    },
+    "steps": {
+      "submitted": "提交申请",
+      "approval": "审批",
+      "effective": "授权生效",
+      "revoked": "授权失效"
+    },
     "empty": "暂无待审批的权限申请",
     "loadFailed": "加载权限申请失败。",
     "requestType": {
       "grant": "授权",
       "revoke": "取消"
     },
+    "approverScope": {
+      "PRIMARY": "业务审批",
+      "FALLBACK": "IT 兜底",
+      "OTHER": "其他"
+    },
     "columns": {
       "username": "申请人",
       "requestType": "类型",
+      "approverScope": "审批范围",
       "serverId": "服务器",
       "menuKey": "菜单 Key",
       "reason": "原因",
@@ -486,6 +611,142 @@
     "note": "审批备注",
     "notePlaceholder": "可选，填写审批备注（最多 200 字）",
     "approveSuccess": "申请已批准",
-    "rejectSuccess": "申请已拒绝"
+    "rejectSuccess": "申请已拒绝",
+    "decisionFailed": "操作失败，请稍后重试。",
+    "cooldownHint": "若为冷却期限制，请等待剩余天数后重新提交。"
+  },
+  "dashboard": {
+    "servers": "服务器数",
+    "clients": "客户端数",
+    "grants": "授权数",
+    "pendingRequests": "待审批申请",
+    "auditStatusChart": "审计状态码分布（最近 100 条）",
+    "subjectTypeChart": "授权主体类型分布",
+    "status2xx": "2xx 成功",
+    "status4xx": "4xx 客户端错误",
+    "status5xx": "5xx 服务端错误",
+    "loadFailed": "加载仪表盘数据失败。"
+  },
+  "profile": {
+    "title": "个人资料",
+    "username": "用户名",
+    "loginServer": "登录服务器",
+    "managedServers": "可管理服务器",
+    "permissions": "权限",
+    "allPermissions": "全部权限",
+    "tokenExpiresAt": "Token 过期时间",
+    "myMenus": "我的菜单",
+    "loadFailed": "加载个人资料失败。",
+    "mfa": {
+      "title": "两步验证",
+      "status": "状态",
+      "enabled": "已启用",
+      "disabled": "未启用",
+      "enabledHint": "已启用两步验证，登录时需要输入身份验证器中的 6 位验证码。",
+      "disabledHint": "启用后，登录时需要额外输入身份验证器生成的 6 位验证码。",
+      "enable": "启用两步验证",
+      "enrollConfirm": "将生成新的密钥；如果已在其他设备启用，旧验证器将失效。确定继续吗？",
+      "disable": "关闭两步验证",
+      "secret": "密钥",
+      "otpauthUrl": "otpauth URL",
+      "scanHint": "在身份验证器中手动输入密钥，或导入上面的 otpauth URL。",
+      "codePlaceholder": "6 位验证码",
+      "verify": "验证并启用",
+      "codeInvalid": "请输入 6 位数字验证码。",
+      "enrollFailed": "开始绑定失败，请稍后重试。",
+      "verifyFailed": "验证码校验失败，请重试。",
+      "disableFailed": "关闭两步验证失败，请重试。",
+      "verifySuccess": "两步验证已启用",
+      "disableSuccess": "两步验证已关闭"
+    }
+  },
+  "help": {
+    "title": "帮助文档",
+    "hint": "编辑内容仅保存在当前浏览器的 localStorage 中，不会上传到服务器。",
+    "placeholder": "在这里记录使用说明、常见问题……",
+    "save": "保存",
+    "clear": "清空",
+    "saved": "帮助内容已保存"
+  },
+  "about": {
+    "version": "版本",
+    "description": "IBM i REST API 管理控制台：集中管理服务器、客户端、权限与审计日志。",
+    "techStack": "技术栈",
+    "role": {
+      "vue": "前端框架",
+      "router": "路由与菜单",
+      "pinia": "状态管理",
+      "i18n": "国际化",
+      "element": "UI 组件库",
+      "echarts": "仪表盘图表",
+      "editor": "帮助页富文本编辑器",
+      "vite": "开发与构建工具",
+      "vitest": "单元测试",
+      "playwright": "端到端测试"
+    }
+  },
+  "tools": {
+    "browser": {
+      "selectServer": "选择服务器",
+      "selectLibrary": "选择库",
+      "selectTable": "选择表",
+      "loadServersFailed": "加载服务器列表失败。",
+      "loadLibrariesFailed": "加载库列表失败。",
+      "loadTablesFailed": "加载表列表失败。",
+      "loadFailed": "加载表数据失败。",
+      "resultTitle": "查询结果",
+      "total": "共 {total} 行",
+      "empty": "请选择服务器、库和数据表",
+      "noData": "暂无数据"
+    },
+    "query": {
+      "filterPlaceholder": "在当前结果中筛选",
+      "matched": "匹配 {shown} / {total} 行"
+    },
+    "modules": {
+      "selectServer": "选择服务器",
+      "selectServerHint": "请先选择服务器",
+      "tabs": {
+        "orders": "订单",
+        "customers": "客户"
+      },
+      "unavailable": "不可用",
+      "unavailableHint": "当前服务器未启用 {capability} 能力。",
+      "forbidden": "需要授权",
+      "forbiddenHint": "当前账号无权读取该模块（403）。",
+      "loadFailed": "加载模块数据失败。",
+      "loadServersFailed": "加载服务器列表失败。",
+      "empty": "暂无记录",
+      "columns": {
+        "orderId": "订单号",
+        "customerId": "客户号",
+        "status": "状态",
+        "amount": "金额",
+        "createdAt": "创建时间",
+        "version": "版本",
+        "name": "名称",
+        "region": "区域",
+        "creditLimit": "信用额度"
+      },
+      "status": {
+        "OPEN": "待处理",
+        "SHIPPED": "已发货",
+        "CLOSED": "已关闭"
+      }
+    }
+  },
+  "routes": {
+    "title": "路由管理",
+    "searchPlaceholder": "按名称 / 路径 / 标题 / 图标搜索",
+    "empty": "没有匹配的路由",
+    "yes": "是",
+    "no": "否",
+    "columns": {
+      "name": "名称",
+      "path": "路径",
+      "titleKey": "标题 Key",
+      "cached": "缓存",
+      "icon": "图标"
+    }
   }
 }

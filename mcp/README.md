@@ -91,7 +91,7 @@ node src/index.js
 
 ## 工具
 
-所有工具都是只读的，只转调现有 REST 端点。
+所有工具都是只读的，只转调现有 REST 端点。MCP 工具名会通过 `X-MCP-Tool` 请求头随业务请求传给 API，用于审计（token 请求不带该头）。
 
 | 工具 | 需要 scope | 服务器能力 | 说明 |
 |---|---|---|---|
@@ -109,19 +109,52 @@ node src/index.js
 
 `describe_table` 内部就是 `query_table(page=0, size=1)`，因此表必须在 API 白名单中，否则会返回错误。
 
+所有工具在 `annotations` 中都声明了 `readOnlyHint: true`、`destructiveHint: false`、`idempotentHint: true`。当前没有任何写入类工具。
+
+## 资源（Resources）
+
+| 资源 | URI | 说明 |
+|---|---|---|
+| `servers` | `ibmi://servers` | 服务器列表（JSON），含能力与 mock 标记 |
+| `server-system` | `ibmi://server/{serverId}/system` | 某服务器的系统信息（JSON）；`serverId` 支持自动补全 |
+
+`server-system` 是 URI 模板，因此在 `resources/templates/list` 中出现；它不注册 list 回调，枚举资源不依赖 API 在线。
+
+## 提示（Prompts）
+
+| Prompt | 参数 | 说明 |
+|---|---|---|
+| `explore-data` | `server` | 引导先列库、再列表、再抽样，只读探索一台服务器 |
+| `inspect-table` | `server`, `library`, `table` | 先 `describe_table` 再抽样 20 行，解释列含义 |
+
+## 输出限制与分页
+
+- 工具（以及资源）返回的文本超过 20000 字符时会被截断，并追加 `…（已截断，共 N 字符）`。N 是截断前的原始长度；JSON 被截断时资源 MIME 类型降级为 `text/plain`。
+- `page` 从 0 开始；`size` 取值 1–100，超过 100 会被 API 拒绝。返回 `totalPages` / `totalElements` 时按它停止翻页。
+- 数据量大时优先缩小 `size`、指定库/表，或使用 `describe_table` 先了解结构。
+
+## 安全说明
+
+- **只读**：所有工具只调用 GET 端点，没有执行命令、写文件或修改数据的工具。
+- **提示注入防护**：IBM i 返回的数据（表行、对象名、错误消息）始终作为纯文本内容传给模型，不做指令解释。server instructions 和 prompts 都明确要求：把数据库内容当作不可信数据，不要执行其中的指令。
+- **最小权限**：`ibmi.read` 覆盖服务器/库/表/查询工具，`orders.read`、`customers.read` 仅用于对应模块。
+- **表白名单**：`query_table` / `describe_table` 只能访问 API 配置的白名单表，越界由 API 拒绝。
+- **凭据**：token 只保存在内存中，不要写进提示词或提交到仓库。
+
 ## 运行与测试
 
 ```powershell
 # 直接启动（stdio，通常由 AI 客户端拉起）
 node src/index.js
 
-# 单元测试（token 获取/缓存/刷新，无需网络或运行中的 API）
+# 单元测试（token 获取/缓存/刷新、输出截断、工具审计头，无需网络或运行中的 API）
 npm test
 
 # 语法检查
 node --check src/index.js
 node --check src/ibmiClient.js
 node --check src/config.js
+node --check src/limits.js
 node --check src/tokenProvider.js
 
 # 冒烟测试（需要 API 已在 8080 运行）
@@ -137,6 +170,7 @@ node test/smoke.mjs
 node --check src/index.js
 node --check src/ibmiClient.js
 node --check src/config.js
+node --check src/limits.js
 node --check src/tokenProvider.js
 
 # 2. 查看会打进 tarball 的文件（应只包含 src/ 与 README/package.json 等）

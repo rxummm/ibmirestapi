@@ -1,6 +1,7 @@
 package com.example.ibmirestapi.security;
 
 import com.example.ibmirestapi.config.SecurityProperties;
+import com.example.ibmirestapi.control.AccessEpochService;
 import com.example.ibmirestapi.exception.ApiException;
 import com.example.ibmirestapi.exception.ErrorCode;
 import lombok.RequiredArgsConstructor;
@@ -18,7 +19,6 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collection;
-import java.util.Collections;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -30,8 +30,10 @@ import java.util.UUID;
 public class TokenService {
 
     private final SecurityProperties securityProperties;
+    private final JwtKeyRing keyRing;
     private final JwtEncoder jwtEncoder;
     private final PasswordEncoder passwordEncoder;
+    private final AccessEpochService accessEpochService;
 
     public TokenResponse issue(String clientId, String clientSecret, String requestedScope) {
         SecurityProperties.ClientDef client = securityProperties.getClients().stream()
@@ -64,9 +66,13 @@ public class TokenService {
                 .expiresAt(now.plus(ttl))
                 .id(UUID.randomUUID().toString())
                 .claim("scope", String.join(" ", scopes))
-                .claim("servers", servers);
+                .claim("servers", servers)
+                // Permission epoch: invalidated as soon as a grant/menu changes.
+                .claim("pepoch", accessEpochService.currentEpoch());
         extraClaims.forEach(builder::claim);
-        JwsHeader header = JwsHeader.with(SignatureAlgorithm.RS256).build();
+        JwsHeader.Builder headerBuilder = JwsHeader.with(SignatureAlgorithm.RS256);
+        headerBuilder.keyId(keyRing.getActiveKid());
+        JwsHeader header = headerBuilder.build();
         return jwtEncoder.encode(JwtEncoderParameters.from(header, builder.build())).getTokenValue();
     }
 

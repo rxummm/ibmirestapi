@@ -2,16 +2,17 @@ import http from './http'
 import { unwrap } from './unwrap'
 
 /** 当前 token 可访问的服务器列表（Bearer）。 */
-export function fetchServers() {
-  return http.get('/v1/servers').then((res) => unwrap(res) ?? [])
+export function fetchServers(config = {}) {
+  return http.get('/v1/servers', config).then((res) => unwrap(res) ?? [])
 }
 
 /**
  * 管理端服务器配置列表（Bearer，需 ibmi.admin）。
  * 后端只返回 host / 默认库 / 能力 / 白名单等只读信息，永远不包含密码。
+ * @param {{ signal?: AbortSignal }} [config] 额外的 Axios 配置（如取消信号）
  */
-export function fetchAdminServers() {
-  return http.get('/v1/admin/servers').then((res) => unwrap(res) ?? [])
+export function fetchAdminServers(config = {}) {
+  return http.get('/v1/admin/servers', config).then((res) => unwrap(res) ?? [])
 }
 
 /**

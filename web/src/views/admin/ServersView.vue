@@ -1,5 +1,5 @@
 <script setup>
-import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
@@ -10,7 +10,9 @@ import {
   fetchAdminServers,
   updateAdminServer,
 } from '../../api/servers'
-import PageHeader from '../../components/PageHeader.vue'
+import DataTable from '../../components/DataTable.vue'
+import StatusTag from '../../components/StatusTag.vue'
+import { isCanceled } from '../../utils/request'
 
 defineOptions({ name: 'servers' })
 
@@ -48,30 +50,91 @@ function uniqueValues(field) {
 const capabilityOptions = computed(() => uniqueValues('capabilities'))
 const tableOptions = computed(() => uniqueValues('allowedTables'))
 
+/* mock / 真实模式统一走 StatusTag */
+const modeMap = {
+  MOCK: { labelKey: 'server.mock', type: 'warning' },
+  REAL: { labelKey: 'server.real', type: 'success' },
+}
+
+/* DataTable 列定义；label 写 i18n key，由组件内部翻译 */
+const columns = [
+  { key: 'serverId', label: 'server.id', minWidth: 140 },
+  { key: 'description', label: 'server.descriptionLabel', minWidth: 180 },
+  { key: 'mock', label: 'server.mode', width: 120 },
+  { key: 'host', label: 'server.host', minWidth: 160, showOverflowTooltip: true },
+  { key: 'capabilities', label: 'server.capabilities', minWidth: 200 },
+  { key: 'actions', label: 'server.columns.actions', width: 160, fixed: 'right' },
+]
+
+let serversController = null
+
 async function loadServers() {
+  serversController?.abort()
+  const controller = new AbortController()
+  serversController = controller
+
   loading.value = true
   error.value = ''
   try {
-    servers.value = await fetchAdminServers()
-  } catch {
+    const data = await fetchAdminServers({ signal: controller.signal })
+    if (controller.signal.aborted) return
+    servers.value = data
+  } catch (err) {
+    if (isCanceled(err) || controller.signal.aborted) return
     error.value = t('server.loadFailed')
     servers.value = []
   } finally {
-    loading.value = false
+    if (serversController === controller) {
+      serversController = null
+      loading.value = false
+    }
   }
 }
 
-/* ---------------- 筛选状态同步到 URL ---------------- */
+/* ---------------- 筛选状态同步到 URL（输入防抖 300ms） ---------------- */
 function applyQuery() {
   keyword.value = typeof route.query.keyword === 'string' ? route.query.keyword : ''
 }
 
-watch(keyword, () => {
+let keywordTimer = null
+
+function syncKeywordQuery() {
+  const current = typeof route.query.keyword === 'string' ? route.query.keyword : ''
+  const next = keyword.value.trim()
+  if (current === next) return
+
   const query = { ...route.query }
-  if (keyword.value.trim()) query.keyword = keyword.value.trim()
+  if (next) query.keyword = next
   else delete query.keyword
   router.replace({ query }).catch(() => {})
+}
+
+watch(keyword, () => {
+  if (keywordTimer) clearTimeout(keywordTimer)
+  keywordTimer = setTimeout(() => {
+    keywordTimer = null
+    syncKeywordQuery()
+  }, 300)
 })
+
+// 命令面板 / 外部链接修改 ?keyword= 时，keep-alive 下的页面也要跟着更新。
+watch(
+  () => route.query.keyword,
+  (value) => {
+    const next = typeof value === 'string' ? value : ''
+    if (next === keyword.value.trim()) return
+    keyword.value = next
+  },
+)
+
+function clearKeyword() {
+  keyword.value = ''
+  if (keywordTimer) {
+    clearTimeout(keywordTimer)
+    keywordTimer = null
+  }
+  syncKeywordQuery()
+}
 
 /* ---------------- 新建 / 编辑对话框 ---------------- */
 const dialogVisible = ref(false)
@@ -223,6 +286,11 @@ onMounted(() => {
   applyQuery()
   loadServers()
 })
+
+onBeforeUnmount(() => {
+  if (keywordTimer) clearTimeout(keywordTimer)
+  serversController?.abort()
+})
 </script>
 
 <template>
@@ -245,157 +313,142 @@ onMounted(() => {
       />
     </div>
 
-    <el-card shadow="never">
-      <template #header>
-        <div class="card-header">
-          <span>{{ t('menu.servers') }}</span>
-          <div class="toolbar">
-            <el-button plain :icon="Refresh" :loading="loading" @click="loadServers">
-              {{ t('common.refresh') }}
-            </el-button>
-            <el-button type="primary" plain :icon="Plus" @click="openCreate">
-              {{ t('server.create') }}
-            </el-button>
-          </div>
+    <DataTable
+      storage-key="servers"
+      :title="t('menu.servers')"
+      :data="filteredServers"
+      :loading="loading"
+      :columns="columns"
+      row-key="serverId"
+    >
+      <template #actions>
+        <el-button plain :icon="Refresh" :loading="loading" @click="loadServers">
+          {{ t('common.refresh') }}
+        </el-button>
+        <el-button type="primary" plain :icon="Plus" @click="openCreate">
+          {{ t('server.create') }}
+        </el-button>
+      </template>
+
+      <template #expand="{ row }">
+        <div class="server-detail">
+          <el-descriptions :column="2" border size="small">
+            <el-descriptions-item :label="t('server.host')">
+              {{ row.host || '-' }}
+            </el-descriptions-item>
+            <el-descriptions-item :label="t('server.defaultLibrary')">
+              {{ row.defaultLibrary || '-' }}
+            </el-descriptions-item>
+            <el-descriptions-item :label="t('server.poolSize')">
+              {{ row.poolSize ?? '-' }}
+            </el-descriptions-item>
+            <el-descriptions-item :label="t('server.mode')">
+              <StatusTag :value="row.mock ? 'MOCK' : 'REAL'" :map="modeMap" />
+            </el-descriptions-item>
+            <el-descriptions-item
+              v-if="row.jdbcUrl"
+              :label="t('server.jdbcUrl')"
+              :span="2"
+            >
+              <span class="mono">{{ row.jdbcUrl }}</span>
+            </el-descriptions-item>
+            <el-descriptions-item :label="t('server.capabilities')" :span="2">
+              <div class="tag-list">
+                <el-tag
+                  v-for="capability in row.capabilities || []"
+                  :key="capability"
+                  size="small"
+                  effect="plain"
+                >
+                  {{ capability }}
+                </el-tag>
+                <span v-if="!row.capabilities?.length" class="text-muted">
+                  {{ t('common.none') }}
+                </span>
+              </div>
+            </el-descriptions-item>
+            <el-descriptions-item :label="t('server.allowedTables')" :span="2">
+              <div class="tag-list">
+                <el-tag
+                  v-for="table in row.allowedTables || []"
+                  :key="table"
+                  size="small"
+                  type="info"
+                  effect="plain"
+                >
+                  {{ table }}
+                </el-tag>
+                <span v-if="!row.allowedTables?.length" class="text-muted">
+                  {{ t('common.none') }}
+                </span>
+              </div>
+            </el-descriptions-item>
+          </el-descriptions>
         </div>
       </template>
-      <el-table v-loading="loading" :data="filteredServers" row-key="serverId" stripe border>
-        <el-table-column type="expand">
-          <template #default="{ row }">
-            <div class="server-detail">
-              <el-descriptions :column="2" border size="small">
-                <el-descriptions-item :label="t('server.host')">
-                  {{ row.host || '-' }}
-                </el-descriptions-item>
-                <el-descriptions-item :label="t('server.defaultLibrary')">
-                  {{ row.defaultLibrary || '-' }}
-                </el-descriptions-item>
-                <el-descriptions-item :label="t('server.poolSize')">
-                  {{ row.poolSize ?? '-' }}
-                </el-descriptions-item>
-                <el-descriptions-item :label="t('server.mode')">
-                  <el-tag :type="row.mock ? 'warning' : 'success'" size="small">
-                    {{ row.mock ? t('server.mock') : t('server.real') }}
-                  </el-tag>
-                </el-descriptions-item>
-                <el-descriptions-item
-                  v-if="row.jdbcUrl"
-                  :label="t('server.jdbcUrl')"
-                  :span="2"
-                >
-                  <span class="mono">{{ row.jdbcUrl }}</span>
-                </el-descriptions-item>
-                <el-descriptions-item :label="t('server.capabilities')" :span="2">
-                  <div class="tag-list">
-                    <el-tag
-                      v-for="capability in row.capabilities || []"
-                      :key="capability"
-                      size="small"
-                      effect="plain"
-                    >
-                      {{ capability }}
-                    </el-tag>
-                    <span v-if="!row.capabilities?.length" class="text-muted">
-                      {{ t('common.none') }}
-                    </span>
-                  </div>
-                </el-descriptions-item>
-                <el-descriptions-item :label="t('server.allowedTables')" :span="2">
-                  <div class="tag-list">
-                    <el-tag
-                      v-for="table in row.allowedTables || []"
-                      :key="table"
-                      size="small"
-                      type="info"
-                      effect="plain"
-                    >
-                      {{ table }}
-                    </el-tag>
-                    <span v-if="!row.allowedTables?.length" class="text-muted">
-                      {{ t('common.none') }}
-                    </span>
-                  </div>
-                </el-descriptions-item>
-              </el-descriptions>
-            </div>
-          </template>
-        </el-table-column>
 
-        <el-table-column :label="t('server.id')" min-width="140">
-          <template #default="{ row }">
-            <span class="mono">{{ row.serverId }}</span>
-          </template>
-        </el-table-column>
+      <template #cell-serverId="{ row }">
+        <span class="mono">{{ row.serverId }}</span>
+      </template>
 
-        <el-table-column :label="t('server.descriptionLabel')" min-width="180">
-          <template #default="{ row }">
-            {{ row.description || t('server.noDescription') }}
-          </template>
-        </el-table-column>
+      <template #cell-description="{ row }">
+        {{ row.description || t('server.noDescription') }}
+      </template>
 
-        <el-table-column :label="t('server.mode')" width="120">
-          <template #default="{ row }">
-            <el-tag :type="row.mock ? 'warning' : 'success'" size="small">
-              {{ row.mock ? t('server.mock') : t('server.real') }}
-            </el-tag>
-          </template>
-        </el-table-column>
+      <template #cell-mock="{ row }">
+        <StatusTag :value="row.mock ? 'MOCK' : 'REAL'" :map="modeMap" />
+      </template>
 
-        <el-table-column
-          prop="host"
-          :label="t('server.host')"
-          min-width="160"
-          show-overflow-tooltip
-        />
+      <template #cell-capabilities="{ row }">
+        <div class="tag-list">
+          <el-tag
+            v-for="capability in (row.capabilities || []).slice(0, 3)"
+            :key="capability"
+            size="small"
+            effect="plain"
+          >
+            {{ capability }}
+          </el-tag>
+          <el-tag v-if="(row.capabilities?.length || 0) > 3" size="small" type="info">
+            +{{ row.capabilities.length - 3 }}
+          </el-tag>
+          <span v-if="!row.capabilities?.length" class="text-muted">
+            {{ t('common.none') }}
+          </span>
+        </div>
+      </template>
 
-        <el-table-column :label="t('server.capabilities')" min-width="200">
-          <template #default="{ row }">
-            <div class="tag-list">
-              <el-tag
-                v-for="capability in (row.capabilities || []).slice(0, 3)"
-                :key="capability"
-                size="small"
-                effect="plain"
-              >
-                {{ capability }}
-              </el-tag>
-              <el-tag v-if="(row.capabilities?.length || 0) > 3" size="small" type="info">
-                +{{ row.capabilities.length - 3 }}
-              </el-tag>
-              <span v-if="!row.capabilities?.length" class="text-muted">
-                {{ t('common.none') }}
-              </span>
-            </div>
-          </template>
-        </el-table-column>
+      <template #cell-actions="{ row }">
+        <div class="table-actions">
+          <el-button link type="primary" @click="openEdit(row)">
+            {{ t('server.edit') }}
+          </el-button>
+          <el-button
+            link
+            type="danger"
+            :loading="deletingId === row.serverId"
+            @click="handleDelete(row)"
+          >
+            {{ t('server.delete') }}
+          </el-button>
+        </div>
+      </template>
 
-        <el-table-column :label="t('server.columns.actions')" width="160" fixed="right">
-          <template #default="{ row }">
-            <div class="table-actions">
-              <el-button link type="primary" @click="openEdit(row)">
-                {{ t('server.edit') }}
-              </el-button>
-              <el-button
-                link
-                type="danger"
-                :loading="deletingId === row.serverId"
-                @click="handleDelete(row)"
-              >
-                {{ t('server.delete') }}
-              </el-button>
-            </div>
-          </template>
-        </el-table-column>
-
-        <template #empty>
-          <el-empty
-            v-if="!loading && !error"
-            :image-size="64"
-            :description="keyword ? t('server.noMatch') : t('server.empty')"
-          />
-        </template>
-      </el-table>
-    </el-card>
+      <template #empty>
+        <el-empty
+          v-if="!loading && !error"
+          :image-size="64"
+          :description="keyword ? t('server.noMatch') : t('server.empty')"
+        >
+          <el-button v-if="keyword" @click="clearKeyword">
+            {{ t('common.reset') }}
+          </el-button>
+          <el-button v-else type="primary" :icon="Plus" @click="openCreate">
+            {{ t('server.create') }}
+          </el-button>
+        </el-empty>
+      </template>
+    </DataTable>
 
     <!-- 新建 / 编辑 -->
     <el-dialog

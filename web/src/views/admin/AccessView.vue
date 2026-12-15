@@ -4,6 +4,7 @@ import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
+  DataAnalysis,
   Menu,
   Plus,
   Refresh,
@@ -19,7 +20,8 @@ import {
   revokeAccessGrant,
 } from '../../api/access'
 import { formatDateTime } from '../../utils/format'
-import PageHeader from '../../components/PageHeader.vue'
+import { capCode, computeAccessDiff } from '../../utils/accessDiff'
+import StatusTag from '../../components/StatusTag.vue'
 
 defineOptions({ name: 'access' })
 
@@ -139,8 +141,31 @@ function capLabel(value) {
   return translated('access.cap', value)
 }
 
-function statusLabel(value) {
-  return translated('access.status', value)
+/* ---------------- 临时授权 ---------------- */
+/** days 为 null 表示永久（清空 expiryAt）。 */
+function setExpiry(target, days) {
+  target.expiryAt = days === null ? null : new Date(Date.now() + days * 24 * 60 * 60 * 1000)
+}
+
+/** 过期时间列的状态：已撤销 > 已过期 > 生效中。 */
+function expiryStatus(row) {
+  if (String(row.STATUS || '').toUpperCase() === 'REVOKED') return 'REVOKED'
+  const time = row.EXPIRY_AT ? Date.parse(row.EXPIRY_AT) : NaN
+  if (Number.isFinite(time) && time <= Date.now()) return 'EXPIRED'
+  return 'ACTIVE'
+}
+
+/* CAP / STATUS 列统一走 StatusTag，文案与颜色保持与原标签一致 */
+const capStatusMap = {
+  USE: { labelKey: 'access.cap.USE', type: 'success' },
+  VIEW: { labelKey: 'access.cap.VIEW', type: 'warning' },
+  NONE: { labelKey: 'access.cap.NONE', type: 'info' },
+}
+
+const grantStatusMap = {
+  ACTIVE: { labelKey: 'access.status.ACTIVE', type: 'success' },
+  REVOKED: { labelKey: 'access.status.REVOKED', type: 'info' },
+  EXPIRED: { labelKey: 'access.status.EXPIRED', type: 'warning' },
 }
 
 function menuTitle(node) {
@@ -171,32 +196,6 @@ function subjectTypeTag(type) {
       return 'warning'
     case 'EVERYONE':
       return 'info'
-    default:
-      return 'info'
-  }
-}
-
-function capType(cap) {
-  switch (String(cap || '').toUpperCase()) {
-    case 'USE':
-      return 'success'
-    case 'VIEW':
-      return 'warning'
-    case 'NONE':
-      return 'info'
-    default:
-      return 'info'
-  }
-}
-
-function statusType(status) {
-  switch (String(status || '').toUpperCase()) {
-    case 'ACTIVE':
-      return 'success'
-    case 'REVOKED':
-      return 'info'
-    case 'EXPIRED':
-      return 'warning'
     default:
       return 'info'
   }
@@ -397,6 +396,61 @@ async function handleRevoke(row) {
   }
 }
 
+/* ---------------- 授权差异 ---------------- */
+const DIFF_SUBJECT_TYPES = ['USER', 'GROUP']
+const diffVisible = ref(false)
+const diffSubjectType = ref('USER')
+const diffSubjectId = ref('')
+const diffGroupIds = ref([])
+
+const diffSubjectOptions = computed(() => {
+  const type = diffSubjectType.value
+  return [
+    ...new Set(
+      grants.value
+        .filter((row) => String(row.SUBJECT_TYPE || '').toUpperCase() === type)
+        .map((row) => row.SUBJECT_ID)
+        .filter(Boolean),
+    ),
+  ].sort()
+})
+
+const diffGroupOptions = computed(() => [
+  ...new Set(
+    grants.value
+      .filter((row) => String(row.SUBJECT_TYPE || '').toUpperCase() === 'GROUP')
+      .map((row) => row.SUBJECT_ID)
+      .filter(Boolean),
+  ),
+].sort())
+
+const diffRows = computed(() =>
+  computeAccessDiff({
+    grants: grants.value,
+    subjectType: diffSubjectType.value,
+    subjectId: diffSubjectId.value,
+    groupIds: diffGroupIds.value,
+  }),
+)
+
+function openDiff() {
+  diffSubjectType.value = filters.subjectType === 'GROUP' ? 'GROUP' : 'USER'
+  diffSubjectId.value = filters.subjectId.trim()
+  diffGroupIds.value = []
+  diffVisible.value = true
+}
+
+function handleDiffSubjectTypeChange() {
+  diffSubjectId.value = ''
+  diffGroupIds.value = []
+}
+
+function diffCellStyle({ row }) {
+  if (row.override) return { background: 'var(--el-color-warning-light-9)' }
+  if (row.extra) return { background: 'var(--el-color-success-light-9)' }
+  return {}
+}
+
 onMounted(() => {
   loadMenus()
   loadGrants()
@@ -440,6 +494,9 @@ onMounted(() => {
         </el-button>
         <el-button type="primary" plain :icon="Tickets" @click="openBatch">
           {{ t('access.batch.button') }}
+        </el-button>
+        <el-button plain :icon="DataAnalysis" @click="openDiff">
+          {{ t('access.diff.button') }}
         </el-button>
         <el-button
           plain
@@ -553,9 +610,7 @@ onMounted(() => {
 
             <el-table-column :label="t('access.columns.cap')" width="110">
               <template #default="{ row }">
-                <el-tag :type="capType(row.CAP)" size="small">
-                  {{ capLabel(row.CAP) }}
-                </el-tag>
+                <StatusTag :value="row.CAP" :map="capStatusMap" />
               </template>
             </el-table-column>
 
@@ -563,9 +618,7 @@ onMounted(() => {
 
             <el-table-column :label="t('access.columns.status')" width="110">
               <template #default="{ row }">
-                <el-tag :type="statusType(row.STATUS)" size="small" effect="plain">
-                  {{ statusLabel(row.STATUS) }}
-                </el-tag>
+                <StatusTag :value="row.STATUS" :map="grantStatusMap" />
               </template>
             </el-table-column>
 
@@ -577,13 +630,18 @@ onMounted(() => {
               <template #default="{ row }">{{ row.REASON || '-' }}</template>
             </el-table-column>
 
-            <el-table-column :label="t('access.columns.expiryAt')" min-width="160" align="right">
+            <el-table-column :label="t('access.columns.expiryAt')" min-width="190">
               <template #default="{ row }">
-                {{
-                  row.EXPIRY_AT
-                    ? formatDateTime(row.EXPIRY_AT, locale)
-                    : t('access.neverExpires')
-                }}
+                <div class="expiry-cell">
+                  <StatusTag :value="expiryStatus(row)" :map="grantStatusMap" />
+                  <span class="cell-sub">
+                    {{
+                      row.EXPIRY_AT
+                        ? formatDateTime(row.EXPIRY_AT, locale)
+                        : t('access.neverExpires')
+                    }}
+                  </span>
+                </div>
               </template>
             </el-table-column>
 
@@ -722,13 +780,26 @@ onMounted(() => {
         </el-form-item>
 
         <el-form-item :label="t('access.dialog.expiryAt')" prop="expiryAt">
-          <el-date-picker
-            v-model="form.expiryAt"
-            type="datetime"
-            class="full-width"
-            :placeholder="t('access.dialog.expiryPlaceholder')"
-            :disabled="submitting"
-          />
+          <div class="expiry-field">
+            <el-date-picker
+              v-model="form.expiryAt"
+              type="datetime"
+              class="full-width"
+              :placeholder="t('access.dialog.expiryPlaceholder')"
+              :disabled="submitting"
+            />
+            <div class="expiry-quick">
+              <el-button size="small" :disabled="submitting" @click="setExpiry(form, null)">
+                {{ t('access.expiry.permanent') }}
+              </el-button>
+              <el-button size="small" :disabled="submitting" @click="setExpiry(form, 7)">
+                {{ t('access.expiry.inDays', { days: 7 }) }}
+              </el-button>
+              <el-button size="small" :disabled="submitting" @click="setExpiry(form, 30)">
+                {{ t('access.expiry.inDays', { days: 30 }) }}
+              </el-button>
+            </div>
+          </div>
         </el-form-item>
       </el-form>
 
@@ -820,13 +891,26 @@ onMounted(() => {
         </el-form-item>
 
         <el-form-item :label="t('access.dialog.expiryAt')" prop="expiryAt">
-          <el-date-picker
-            v-model="batchForm.expiryAt"
-            type="datetime"
-            class="full-width"
-            :placeholder="t('access.dialog.expiryPlaceholder')"
-            :disabled="batchSubmitting"
-          />
+          <div class="expiry-field">
+            <el-date-picker
+              v-model="batchForm.expiryAt"
+              type="datetime"
+              class="full-width"
+              :placeholder="t('access.dialog.expiryPlaceholder')"
+              :disabled="batchSubmitting"
+            />
+            <div class="expiry-quick">
+              <el-button size="small" :disabled="batchSubmitting" @click="setExpiry(batchForm, null)">
+                {{ t('access.expiry.permanent') }}
+              </el-button>
+              <el-button size="small" :disabled="batchSubmitting" @click="setExpiry(batchForm, 7)">
+                {{ t('access.expiry.inDays', { days: 7 }) }}
+              </el-button>
+              <el-button size="small" :disabled="batchSubmitting" @click="setExpiry(batchForm, 30)">
+                {{ t('access.expiry.inDays', { days: 30 }) }}
+              </el-button>
+            </div>
+          </div>
         </el-form-item>
       </el-form>
 
@@ -837,6 +921,105 @@ onMounted(() => {
         <el-button type="primary" :loading="batchSubmitting" @click="handleBatchCreate">
           {{ t('access.batch.submit') }}
         </el-button>
+      </template>
+    </el-dialog>
+
+    <el-dialog v-model="diffVisible" :title="t('access.diff.title')" width="760px">
+      <div class="diff-filters">
+        <el-select
+          v-model="diffSubjectType"
+          class="diff-filters__type"
+          :aria-label="t('access.dialog.subjectType')"
+          @change="handleDiffSubjectTypeChange"
+        >
+          <el-option
+            v-for="type in DIFF_SUBJECT_TYPES"
+            :key="type"
+            :label="subjectTypeLabel(type)"
+            :value="type"
+          />
+        </el-select>
+        <el-select
+          v-model="diffSubjectId"
+          class="diff-filters__id"
+          filterable
+          allow-create
+          default-first-option
+          clearable
+          :placeholder="t('access.diff.subjectPlaceholder')"
+        >
+          <el-option v-for="id in diffSubjectOptions" :key="id" :label="id" :value="id" />
+        </el-select>
+        <el-select
+          v-if="diffSubjectType === 'USER'"
+          v-model="diffGroupIds"
+          class="diff-filters__groups"
+          multiple
+          filterable
+          clearable
+          collapse-tags
+          :placeholder="t('access.diff.groupsPlaceholder')"
+        >
+          <el-option v-for="id in diffGroupOptions" :key="id" :label="id" :value="id" />
+        </el-select>
+      </div>
+
+      <p v-if="diffSubjectType === 'USER'" class="diff-hint">{{ t('access.diff.groupsHint') }}</p>
+
+      <el-table
+        :data="diffRows"
+        row-key="menuKey"
+        border
+        max-height="420"
+        :cell-style="diffCellStyle"
+        :empty-text="t('access.diff.empty')"
+      >
+        <el-table-column :label="t('access.diff.columns.menu')" min-width="210">
+          <template #default="{ row }">
+            <div class="mono">{{ row.menuKey }}</div>
+            <div v-if="menuTitles.get(row.menuKey)" class="cell-sub">
+              {{ menuTitles.get(row.menuKey) }}
+            </div>
+          </template>
+        </el-table-column>
+
+        <el-table-column :label="t('access.diff.columns.group')" width="130">
+          <template #default="{ row }">
+            <StatusTag v-if="row.groupCap >= 0" :value="capCode(row.groupCap)" :map="capStatusMap" />
+            <span v-else class="cell-sub">{{ t('access.diff.noGrant') }}</span>
+          </template>
+        </el-table-column>
+
+        <el-table-column :label="t('access.diff.columns.personal')" width="130">
+          <template #default="{ row }">
+            <StatusTag
+              v-if="row.personalCap >= 0"
+              :value="capCode(row.personalCap)"
+              :map="capStatusMap"
+            />
+            <span v-else class="cell-sub">{{ t('access.diff.noGrant') }}</span>
+          </template>
+        </el-table-column>
+
+        <el-table-column :label="t('access.diff.columns.final')" width="150">
+          <template #default="{ row }">
+            <StatusTag :value="capCode(row.finalLevel)" :map="capStatusMap" />
+            <span class="cell-sub diff-final-value">{{ row.finalLevel }}</span>
+          </template>
+        </el-table-column>
+      </el-table>
+
+      <div class="diff-legend">
+        <span class="diff-legend__item diff-legend__item--override">
+          {{ t('access.diff.legendOverride') }}
+        </span>
+        <span class="diff-legend__item diff-legend__item--extra">
+          {{ t('access.diff.legendExtra') }}
+        </span>
+      </div>
+
+      <template #footer>
+        <el-button @click="diffVisible = false">{{ t('common.close') }}</el-button>
       </template>
     </el-dialog>
   </div>
@@ -894,6 +1077,83 @@ onMounted(() => {
 
 .mono {
   font-family: 'Cascadia Code', Consolas, monospace;
+}
+
+.expiry-cell {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.expiry-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+}
+
+.expiry-quick {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.diff-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.diff-filters__type {
+  width: 140px;
+}
+
+.diff-filters__id {
+  width: 220px;
+}
+
+.diff-filters__groups {
+  flex: 1;
+  min-width: 220px;
+}
+
+.diff-hint {
+  margin: 0 0 12px;
+  color: var(--app-text-muted);
+  font-size: var(--app-font-xs);
+}
+
+.diff-final-value {
+  margin-left: 6px;
+}
+
+.diff-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+  margin-top: 12px;
+  color: var(--app-text-muted);
+  font-size: var(--app-font-xs);
+}
+
+.diff-legend__item::before {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  margin-right: 6px;
+  border-radius: 2px;
+  vertical-align: middle;
+  content: '';
+}
+
+.diff-legend__item--override::before {
+  background: var(--el-color-warning-light-5);
+}
+
+.diff-legend__item--extra::before {
+  background: var(--el-color-success-light-5);
 }
 
 @media (max-width: 991px) {

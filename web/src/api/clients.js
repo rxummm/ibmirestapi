@@ -4,9 +4,10 @@ import { unwrap } from './unwrap'
 /**
  * 管理端 OAuth 客户端列表（Bearer，需 ibmi.admin）。
  * secret 已由后端掩码为 secretMasked，接口不会返回明文。
+ * @param {{ signal?: AbortSignal }} [config] 额外的 Axios 配置（如取消信号）
  */
-export function fetchClients() {
-  return http.get('/v1/admin/clients').then((res) => unwrap(res) ?? [])
+export function fetchClients(config = {}) {
+  return http.get('/v1/admin/clients', config).then((res) => unwrap(res) ?? [])
 }
 
 /**

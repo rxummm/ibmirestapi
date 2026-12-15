@@ -1,0 +1,77 @@
+# Prometheus 告警规则（ibmirestapi）
+# 依赖 API 暴露 /actuator/prometheus（Micrometer）。
+# 抓取任务名假设为 ibmirestapi，见 README。
+
+groups:
+  - name: ibmirestapi-availability
+    rules:
+      - alert: ApiTargetDown
+        expr: up{job="ibmirestapi"} == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "ibmirestapi 不可达"
+          description: "Prometheus 已连续 2 分钟无法抓取 {{ $labels.instance }}。"
+
+  - name: ibmirestapi-errors
+    rules:
+      - alert: ApiErrorRateHigh
+        expr: |
+          sum(rate(http_server_requests_seconds_count{job="ibmirestapi", status=~"5.."}[5m]))
+          /
+          clamp_min(sum(rate(http_server_requests_seconds_count{job="ibmirestapi"}[5m])), 0.001)
+          > 0.05
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "API 5xx 错误率超过 5%"
+          description: "最近 5 分钟 5xx 占比 {{ $value | humanizePercentage }}。"
+
+      - alert: AuthFailureSpike
+        expr: |
+          sum(rate(http_server_requests_seconds_count{job="ibmirestapi", status=~"401|403"}[5m])) > 1
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "认证失败速率偏高"
+          description: "401/403 每秒超过 1 次，可能是密码爆破或 token 失效。"
+
+  - name: ibmirestapi-latency
+    rules:
+      - alert: ApiLatencyP95High
+        expr: |
+          histogram_quantile(0.95,
+            sum(rate(http_server_requests_seconds_bucket{job="ibmirestapi"}[5m])) by (le)
+          ) > 2
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "API P95 延迟超过 2 秒"
+          description: "当前 P95 = {{ $value }}s，检查 Db2 for i 慢查询或连接池。"
+
+  - name: ibmirestapi-resources
+    rules:
+      - alert: HikariConnectionsPending
+        expr: hikaricp_connections_pending{job="ibmirestapi"} > 5
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "数据库连接池排队"
+          description: "{{ $labels.pool }} 有 {{ $value }} 个请求在等待连接。"
+
+      - alert: JvmHeapHigh
+        expr: |
+          sum(jvm_memory_used_bytes{job="ibmirestapi", area="heap"})
+          /
+          clamp_min(sum(jvm_memory_max_bytes{job="ibmirestapi", area="heap"}), 1) > 0.9
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "JVM 堆内存超过 90%"
+          description: "检查 -Xmx 与是否有内存泄漏。"

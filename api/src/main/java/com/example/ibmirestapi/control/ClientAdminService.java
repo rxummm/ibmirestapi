@@ -12,6 +12,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
 import java.security.SecureRandom;
@@ -51,6 +52,7 @@ public class ClientAdminService {
     private final AuditService auditService;
     private final SecureRandom secureRandom = new SecureRandom();
 
+    @Transactional("controlTransactionManager")
     public Map<String, Object> create(ClientCreateRequest request, String admin) {
         if (request == null) {
             throw new ApiException(ErrorCode.INVALID_REQUEST, "Request body is required");
@@ -82,6 +84,7 @@ public class ClientAdminService {
         return result;
     }
 
+    @Transactional("controlTransactionManager")
     public Map<String, Object> update(String clientId, Map<String, Object> patch, String admin) {
         String id = required(clientId, "clientId");
         requireExists(id);
@@ -114,6 +117,7 @@ public class ClientAdminService {
         return describe(id);
     }
 
+    @Transactional("controlTransactionManager")
     public Map<String, Object> rotateSecret(String clientId, String admin) {
         String id = required(clientId, "clientId");
         requireExists(id);
@@ -132,6 +136,7 @@ public class ClientAdminService {
         return result;
     }
 
+    @Transactional("controlTransactionManager")
     public Map<String, Object> disable(String clientId, String admin) {
         String id = required(clientId, "clientId");
         int updated = controlJdbcTemplate.update(

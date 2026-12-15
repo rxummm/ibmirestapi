@@ -1,6 +1,8 @@
 package com.example.ibmirestapi;
 
 import com.example.ibmirestapi.module.orders.Order;
+import com.example.ibmirestapi.module.orders.OrderAttachmentService;
+import com.example.ibmirestapi.module.orders.OrderHistoryService;
 import com.example.ibmirestapi.module.orders.OrdersController;
 import com.example.ibmirestapi.module.orders.OrdersMapper;
 import com.example.ibmirestapi.service.OrdersExcelService;
@@ -33,12 +35,19 @@ class OrdersControllerExportTest {
     @Mock
     private OrdersExcelService ordersExcelService;
 
+    @Mock
+    private OrderHistoryService orderHistoryService;
+
+    @Mock
+    private OrderAttachmentService orderAttachmentService;
+
     private MockMvc mockMvc;
 
     @BeforeEach
     void setUp() {
         mockMvc = MockMvcBuilders
-                .standaloneSetup(new OrdersController(ordersMapper, ordersExcelService))
+                .standaloneSetup(new OrdersController(ordersMapper, ordersExcelService,
+                        orderHistoryService, orderAttachmentService))
                 .build();
         when(ordersMapper.selectList(any())).thenReturn(List.of(new Order()));
     }

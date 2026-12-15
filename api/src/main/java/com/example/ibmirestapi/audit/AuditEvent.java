@@ -15,11 +15,13 @@ public class AuditEvent {
     private String uri;
     private Integer status;
     private String traceId;
+    private String toolName;
     private String detail;
     private Long durationMs;
 
     public static AuditEvent request(String clientId, String serverId, String method, String uri,
-                                     int status, String traceId, String detail, long durationMs) {
+                                     int status, String traceId, String toolName, String detail,
+                                     long durationMs) {
         AuditEvent event = new AuditEvent();
         event.setEventType("REQUEST");
         event.setClientId(truncate(clientId, 80));
@@ -28,6 +30,7 @@ public class AuditEvent {
         event.setUri(truncate(uri, 255));
         event.setStatus(status);
         event.setTraceId(truncate(traceId, 64));
+        event.setToolName(truncate(toolName, 40));
         event.setDetail(truncate(detail, 500));
         event.setDurationMs(durationMs);
         return event;

@@ -8,11 +8,18 @@ import {
   fetchAccessRequests,
   rejectAccessRequest,
 } from '../../api/access'
-import { formatDateTime } from '../../utils/format'
+import DataTable from '../../components/DataTable.vue'
+import StatusTag from '../../components/StatusTag.vue'
+import TimeText from '../../components/TimeText.vue'
+import {
+  APPROVER_SCOPES,
+  approverScopeOf,
+  summarizeApproverScopes,
+} from '../../utils/approverScope'
 
 defineOptions({ name: 'access-requests' })
 
-const { t, locale } = useI18n()
+const { t } = useI18n()
 
 /* ---------------- 待审批列表 ---------------- */
 const requests = ref([])
@@ -32,6 +39,47 @@ async function loadRequests() {
   }
 }
 
+/* ---------------- 审批范围（PRIMARY=业务审批 / FALLBACK=IT 兜底 / OTHER=其他） ---------------- */
+const SCOPE_LABEL_KEYS = {
+  ALL: 'accessRequests.scopeFilter.all',
+  PRIMARY: 'accessRequests.approverScope.PRIMARY',
+  FALLBACK: 'accessRequests.approverScope.FALLBACK',
+  OTHER: 'accessRequests.approverScope.OTHER',
+}
+
+/** 列表按范围分组时的显示顺序。 */
+const SCOPE_ORDER = { PRIMARY: 0, FALLBACK: 1, OTHER: 2 }
+
+const approverScopeMap = {
+  PRIMARY: { labelKey: 'accessRequests.approverScope.PRIMARY', type: 'primary' },
+  FALLBACK: { labelKey: 'accessRequests.approverScope.FALLBACK', type: 'warning' },
+  OTHER: { labelKey: 'accessRequests.approverScope.OTHER', type: 'info' },
+}
+
+const scopeFilter = ref('ALL')
+const scopeFilterOptions = ['ALL', ...APPROVER_SCOPES]
+const scopeCounts = computed(() => summarizeApproverScopes(requests.value))
+
+function scopeLabel(scope) {
+  const key = SCOPE_LABEL_KEYS[scope]
+  return key ? t(key) : String(scope)
+}
+
+function scopeCount(scope) {
+  return scope === 'ALL' ? requests.value.length : scopeCounts.value[scope] || 0
+}
+
+/** 按范围分组展示（PRIMARY → FALLBACK → OTHER），组内保持后端顺序。 */
+const filteredRequests = computed(() => {
+  const rows =
+    scopeFilter.value === 'ALL'
+      ? requests.value
+      : requests.value.filter((row) => approverScopeOf(row) === scopeFilter.value)
+  return [...rows].sort(
+    (a, b) => (SCOPE_ORDER[approverScopeOf(a)] ?? 9) - (SCOPE_ORDER[approverScopeOf(b)] ?? 9),
+  )
+})
+
 /* ---------------- 批准 / 拒绝（确认框 + 备注） ---------------- */
 const decisionVisible = ref(false)
 /** 'approve' | 'reject' */
@@ -40,6 +88,9 @@ const decisionRow = ref(null)
 const note = ref('')
 const deciding = ref(false)
 const decidingId = ref(null)
+/** 决策失败时在对话框内保留的后端说明（全局提示之外）。 */
+const decisionError = ref('')
+const decisionErrorHint = ref('')
 
 const decisionTitle = computed(() =>
   decision.value === 'approve'
@@ -75,12 +126,56 @@ function requestTypeTag(row) {
   return 'info'
 }
 
+/* 类型列统一走 StatusTag，文案与颜色保持与原标签一致 */
+const requestTypeMap = {
+  GRANT: { labelKey: 'accessRequests.requestType.grant', type: 'success' },
+  REVOKE: { labelKey: 'accessRequests.requestType.revoke', type: 'danger' },
+}
+
+/* DataTable 列定义；label 写 i18n key，由组件内部翻译 */
+const columns = [
+  { key: 'USERNAME', label: 'accessRequests.columns.username', minWidth: 140 },
+  { key: 'REQUEST_TYPE', label: 'accessRequests.columns.requestType', width: 100 },
+  {
+    key: 'APPROVER_SCOPE',
+    label: 'accessRequests.columns.approverScope',
+    width: 130,
+  },
+  {
+    key: 'SERVER_ID',
+    label: 'accessRequests.columns.serverId',
+    minWidth: 130,
+    showOverflowTooltip: true,
+  },
+  {
+    key: 'MENU_KEY',
+    label: 'accessRequests.columns.menuKey',
+    minWidth: 170,
+    showOverflowTooltip: true,
+  },
+  {
+    key: 'REASON',
+    label: 'accessRequests.columns.reason',
+    minWidth: 180,
+    showOverflowTooltip: true,
+  },
+  { key: 'CREATED_AT', label: 'accessRequests.columns.createdAt', minWidth: 170 },
+  {
+    key: 'actions',
+    label: 'accessRequests.columns.actions',
+    width: 150,
+    fixed: 'right',
+  },
+]
+
 const decidingIsRevoke = computed(() => requestTypeCode(decisionRow.value) === 'REVOKE')
 
 function openDecision(row, action) {
   decisionRow.value = row
   decision.value = action
   note.value = ''
+  decisionError.value = ''
+  decisionErrorHint.value = ''
   decisionVisible.value = true
 }
 
@@ -101,8 +196,12 @@ async function submitDecision() {
     }
     decisionVisible.value = false
     await loadRequests()
-  } catch {
-    // 错误提示由 Axios 拦截器统一展示后端 message
+  } catch (error) {
+    // 全局提示由 Axios 拦截器统一展示；对话框内再保留一份说明，
+    // 特别是冷却期（400）拒绝时后端 message 会给出剩余天数。
+    const status = error?.response?.status
+    decisionError.value = error?.response?.data?.message || t('accessRequests.decisionFailed')
+    decisionErrorHint.value = status === 400 ? t('accessRequests.cooldownHint') : ''
   } finally {
     deciding.value = false
     decidingId.value = null
@@ -123,101 +222,92 @@ onMounted(loadRequests)
       class="mb16"
     />
 
-    <el-card shadow="never">
-      <template #header>
-        <div class="card-header">
-          <span class="card-title">
-            {{ t('accessRequests.title') }}
-            <span class="text-muted count">
-              {{ t('accessRequests.pendingCount', { total: requests.length }) }}
-            </span>
-          </span>
-          <el-button plain :icon="Refresh" :loading="loading" @click="loadRequests">
-            {{ t('common.refresh') }}
+    <DataTable
+      :title="t('accessRequests.title')"
+      :data="filteredRequests"
+      :loading="loading"
+      :columns="columns"
+      row-key="ID"
+    >
+      <template #actions>
+        <span class="text-muted count">
+          {{ t('accessRequests.pendingCount', { total: requests.length }) }}
+        </span>
+        <el-button plain :icon="Refresh" :loading="loading" @click="loadRequests">
+          {{ t('common.refresh') }}
+        </el-button>
+      </template>
+
+      <template #toolbar>
+        <el-radio-group v-model="scopeFilter" size="small" class="scope-filter">
+          <el-radio-button
+            v-for="scope in scopeFilterOptions"
+            :key="scope"
+            :value="scope"
+          >
+            {{ scopeLabel(scope) }} ({{ scopeCount(scope) }})
+          </el-radio-button>
+        </el-radio-group>
+      </template>
+
+      <template #cell-USERNAME="{ row }">
+        <div>{{ row.USERNAME || '-' }}</div>
+        <div v-if="row.ID" class="cell-sub">#{{ row.ID }}</div>
+      </template>
+
+      <template #cell-REQUEST_TYPE="{ row }">
+        <StatusTag :value="requestTypeCode(row)" :map="requestTypeMap" />
+      </template>
+
+      <template #cell-APPROVER_SCOPE="{ row }">
+        <StatusTag :value="approverScopeOf(row)" :map="approverScopeMap" />
+      </template>
+
+      <template #cell-SERVER_ID="{ row }">
+        <span class="mono">{{ row.SERVER_ID || '-' }}</span>
+      </template>
+
+      <template #cell-MENU_KEY="{ row }">
+        <span class="mono">{{ row.MENU_KEY || '-' }}</span>
+      </template>
+
+      <template #cell-REASON="{ row }">{{ row.REASON || '-' }}</template>
+
+      <template #cell-CREATED_AT="{ row }">
+        <TimeText :value="row.CREATED_AT" />
+      </template>
+
+      <template #cell-actions="{ row }">
+        <div class="table-actions">
+          <el-button
+            link
+            type="primary"
+            :loading="decidingId === row.ID && decision === 'approve'"
+            :disabled="deciding"
+            @click="openDecision(row, 'approve')"
+          >
+            {{ t('accessRequests.approve') }}
+          </el-button>
+          <el-button
+            link
+            type="danger"
+            :loading="decidingId === row.ID && decision === 'reject'"
+            :disabled="deciding"
+            @click="openDecision(row, 'reject')"
+          >
+            {{ t('accessRequests.reject') }}
           </el-button>
         </div>
       </template>
 
-      <el-table v-loading="loading" :data="requests" row-key="ID" stripe border>
-        <el-table-column :label="t('accessRequests.columns.username')" min-width="140">
-          <template #default="{ row }">
-            <div>{{ row.USERNAME || '-' }}</div>
-            <div v-if="row.ID" class="cell-sub">#{{ row.ID }}</div>
-          </template>
-        </el-table-column>
-
-        <el-table-column :label="t('accessRequests.columns.requestType')" width="100">
-          <template #default="{ row }">
-            <el-tag :type="requestTypeTag(row)" size="small" effect="plain">
-              {{ requestTypeLabel(row) }}
-            </el-tag>
-          </template>
-        </el-table-column>
-
-        <el-table-column
-          :label="t('accessRequests.columns.serverId')"
-          min-width="130"
-          show-overflow-tooltip
-        >
-          <template #default="{ row }">
-            <span class="mono">{{ row.SERVER_ID || '-' }}</span>
-          </template>
-        </el-table-column>
-
-        <el-table-column
-          :label="t('accessRequests.columns.menuKey')"
-          min-width="170"
-          show-overflow-tooltip
-        >
-          <template #default="{ row }">
-            <span class="mono">{{ row.MENU_KEY || '-' }}</span>
-          </template>
-        </el-table-column>
-
-        <el-table-column
-          :label="t('accessRequests.columns.reason')"
-          min-width="180"
-          show-overflow-tooltip
-        >
-          <template #default="{ row }">{{ row.REASON || '-' }}</template>
-        </el-table-column>
-
-        <el-table-column :label="t('accessRequests.columns.createdAt')" min-width="170">
-          <template #default="{ row }">
-            {{ formatDateTime(row.CREATED_AT, locale) || '-' }}
-          </template>
-        </el-table-column>
-
-        <el-table-column :label="t('accessRequests.columns.actions')" width="150" fixed="right">
-          <template #default="{ row }">
-            <div class="table-actions">
-              <el-button
-                link
-                type="primary"
-                :loading="decidingId === row.ID && decision === 'approve'"
-                :disabled="deciding"
-                @click="openDecision(row, 'approve')"
-              >
-                {{ t('accessRequests.approve') }}
-              </el-button>
-              <el-button
-                link
-                type="danger"
-                :loading="decidingId === row.ID && decision === 'reject'"
-                :disabled="deciding"
-                @click="openDecision(row, 'reject')"
-              >
-                {{ t('accessRequests.reject') }}
-              </el-button>
-            </div>
-          </template>
-        </el-table-column>
-
-        <template #empty>
-          <el-empty v-if="!loading && !error" :image-size="64" :description="t('accessRequests.empty')" />
-        </template>
-      </el-table>
-    </el-card>
+      <template #empty>
+        <el-empty
+          v-if="!loading && !error"
+          :image-size="64"
+          :description="t('accessRequests.empty')"
+        />
+      </template>
+    </DataTable>
 
     <el-dialog
       v-model="decisionVisible"
@@ -228,7 +318,35 @@ onMounted(loadRequests)
       :show-close="!deciding"
     >
       <template v-if="decisionRow">
+        <el-steps
+          :active="1"
+          finish-status="success"
+          :process-status="decision === 'reject' ? 'error' : 'process'"
+          align-center
+          class="decision-steps"
+        >
+          <el-step :title="t('accessRequests.steps.submitted')" />
+          <el-step :title="t('accessRequests.steps.approval')" />
+          <el-step
+            :title="
+              decidingIsRevoke
+                ? t('accessRequests.steps.revoked')
+                : t('accessRequests.steps.effective')
+            "
+          />
+        </el-steps>
+
         <p class="decision-confirm">{{ decisionConfirmText }}</p>
+
+        <el-alert
+          v-if="decisionError"
+          :title="decisionError"
+          :description="decisionErrorHint"
+          type="error"
+          show-icon
+          :closable="false"
+          class="decision-error"
+        />
 
         <el-alert
           v-if="decision === 'approve' && decidingIsRevoke"
@@ -247,6 +365,9 @@ onMounted(loadRequests)
             <el-tag :type="requestTypeTag(decisionRow)" size="small" effect="plain">
               {{ requestTypeLabel(decisionRow) }}
             </el-tag>
+          </el-descriptions-item>
+          <el-descriptions-item :label="t('accessRequests.columns.approverScope')">
+            <StatusTag :value="approverScopeOf(decisionRow)" :map="approverScopeMap" />
           </el-descriptions-item>
           <el-descriptions-item :label="t('accessRequests.columns.serverId')">
             <span class="mono">{{ decisionRow.SERVER_ID || '-' }}</span>
@@ -289,11 +410,6 @@ onMounted(loadRequests)
 </template>
 
 <style scoped>
-.card-title {
-  font-weight: 600;
-  color: var(--app-text);
-}
-
 .cell-sub {
   color: var(--app-text-muted);
   font-size: var(--app-font-xs);
@@ -308,11 +424,19 @@ onMounted(loadRequests)
   color: var(--app-text);
 }
 
+.decision-steps {
+  margin-bottom: 16px;
+}
+
 .decision-meta {
   margin-bottom: 16px;
 }
 
 .decision-warning {
+  margin-bottom: 12px;
+}
+
+.decision-error {
   margin-bottom: 12px;
 }
 

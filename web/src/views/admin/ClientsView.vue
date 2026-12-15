@@ -1,5 +1,6 @@
 <script setup>
-import { computed, nextTick, onMounted, reactive, ref } from 'vue'
+import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Plus, Refresh } from '@element-plus/icons-vue'
@@ -12,15 +13,43 @@ import {
 } from '../../api/clients'
 import { fetchServers } from '../../api/servers'
 import { copyText } from '../../utils/clipboard'
+import DataTable from '../../components/DataTable.vue'
+import StatusTag from '../../components/StatusTag.vue'
+import { useFormDraft } from '../../composables/useFormDraft'
 
 defineOptions({ name: 'clients' })
 
 const { t } = useI18n()
+const route = useRoute()
 
 /* ---------------- 客户端列表 ---------------- */
 const clients = ref([])
 const loading = ref(false)
 const error = ref('')
+const keyword = ref(typeof route.query.keyword === 'string' ? route.query.keyword : '')
+
+const filteredClients = computed(() => {
+  const text = keyword.value.trim().toLowerCase()
+  if (!text) return clients.value
+  return clients.value.filter((row) =>
+    [
+      row.clientId,
+      row.enabled === false ? 'disabled' : 'enabled',
+      ...(row.scopes || []),
+      ...(row.servers || []),
+    ]
+      .filter(Boolean)
+      .some((value) => String(value).toLowerCase().includes(text)),
+  )
+})
+
+// 命令面板通过 ?keyword= 跳转过来；keep-alive 下页面不会重建，需要跟随 query。
+watch(
+  () => route.query.keyword,
+  (value) => {
+    keyword.value = typeof value === 'string' ? value : ''
+  },
+)
 
 /* ---------------- 服务器选项 ---------------- */
 const serverOptions = ref([])
@@ -51,6 +80,14 @@ const form = reactive({
   enabled: true,
 })
 
+/* 未提交内容按「表单 + 客户端 ID」存草稿。 */
+const draftScope = ref('')
+const draft = useFormDraft({
+  form,
+  scope: () => draftScope.value,
+  enabled: () => dialogVisible.value && !submitting.value,
+})
+
 const rules = computed(() => ({
   clientId: [
     { required: true, message: t('clients.validation.clientIdRequired'), trigger: 'blur' },
@@ -70,13 +107,21 @@ function enabledOf(row) {
   return row?.enabled !== false
 }
 
-function statusType(row) {
-  return enabledOf(row) ? 'success' : 'info'
+/* 状态列：enabledOf 的结果映射到统一的 StatusTag */
+const clientStatusMap = {
+  ENABLED: { labelKey: 'clients.enabled', type: 'success' },
+  DISABLED: { labelKey: 'clients.disabled', type: 'info' },
 }
 
-function statusLabel(row) {
-  return enabledOf(row) ? t('clients.enabled') : t('clients.disabled')
-}
+/* DataTable 列定义；label 直接写 i18n key，由组件内部翻译 */
+const columns = [
+  { key: 'clientId', label: 'clients.clientId', minWidth: 180 },
+  { key: 'status', label: 'clients.status', width: 110 },
+  { key: 'secret', label: 'clients.secret', width: 140 },
+  { key: 'scopes', label: 'clients.scopes', minWidth: 220 },
+  { key: 'servers', label: 'clients.servers', minWidth: 220 },
+  { key: 'actions', label: 'clients.columns.actions', width: 220, fixed: 'right' },
+]
 
 async function loadClients() {
   loading.value = true
@@ -112,13 +157,16 @@ function refreshAll() {
 /* ---------------- 新建 / 编辑 ---------------- */
 function openCreate() {
   editing.value = false
+  draftScope.value = 'clients:create'
   Object.assign(form, { clientId: '', scopes: [], servers: [], enabled: true })
   dialogVisible.value = true
+  draft.restore()
   nextTick(() => formRef.value?.clearValidate())
 }
 
 function openEdit(row) {
   editing.value = true
+  draftScope.value = `clients:edit:${row.clientId}`
   Object.assign(form, {
     clientId: row.clientId,
     scopes: [...(row.scopes || [])],
@@ -126,6 +174,7 @@ function openEdit(row) {
     enabled: enabledOf(row),
   })
   dialogVisible.value = true
+  draft.restore()
   nextTick(() => formRef.value?.clearValidate())
 }
 
@@ -143,6 +192,7 @@ function clearSecret() {
 }
 
 async function handleSubmit() {
+  if (submitting.value) return
   const valid = await formRef.value?.validate().catch(() => false)
   if (!valid) return
 
@@ -154,10 +204,12 @@ async function handleSubmit() {
     if (editing.value) {
       await updateClient(form.clientId, { scopes, servers, enabled: form.enabled })
       ElMessage.success(t('clients.updateSuccess'))
+      draft.clear()
       dialogVisible.value = false
       await loadClients()
     } else {
       const result = await createClient({ clientId: form.clientId.trim(), scopes, servers })
+      draft.clear()
       dialogVisible.value = false
       showSecret(result)
       await loadClients()
@@ -255,118 +307,133 @@ onMounted(() => {
       class="mb16"
     />
 
-    <div class="toolbar mb16">
-      <el-alert
-        :title="t('clients.secretNote')"
-        type="info"
-        show-icon
-        :closable="false"
-        class="toolbar-note"
+    <div class="search-bar">
+      <el-input
+        v-model="keyword"
+        :placeholder="t('clients.filterKeyword')"
+        :aria-label="t('clients.filterKeyword')"
+        clearable
       />
-      <el-button type="primary" plain :icon="Plus" @click="openCreate">
-        {{ t('clients.create') }}
-      </el-button>
-      <el-button
-        plain
-        :icon="Refresh"
-        :loading="loading || serversLoading"
-        @click="refreshAll"
-      >
-        {{ t('common.refresh') }}
-      </el-button>
     </div>
 
-    <el-card shadow="never">
-      <el-table v-loading="loading" :data="clients" row-key="clientId" stripe border>
-        <el-table-column :label="t('clients.clientId')" min-width="180">
-          <template #default="{ row }">
-            <span class="mono">{{ row.clientId }}</span>
-          </template>
-        </el-table-column>
+    <DataTable
+      storage-key="clients"
+      :data="filteredClients"
+      :loading="loading"
+      :columns="columns"
+      row-key="clientId"
+    >
+      <template #toolbar>
+        <div class="toolbar">
+          <el-alert
+            :title="t('clients.secretNote')"
+            type="info"
+            show-icon
+            :closable="false"
+            class="toolbar-note"
+          />
+          <el-button type="primary" plain :icon="Plus" @click="openCreate">
+            {{ t('clients.create') }}
+          </el-button>
+          <el-button
+            plain
+            :icon="Refresh"
+            :loading="loading || serversLoading"
+            @click="refreshAll"
+          >
+            {{ t('common.refresh') }}
+          </el-button>
+        </div>
+      </template>
 
-        <el-table-column :label="t('clients.status')" width="110">
-          <template #default="{ row }">
-            <el-tag :type="statusType(row)" size="small" effect="plain">
-              {{ statusLabel(row) }}
-            </el-tag>
-          </template>
-        </el-table-column>
+      <template #cell-clientId="{ row }">
+        <span class="mono">{{ row.clientId }}</span>
+      </template>
 
-        <el-table-column :label="t('clients.secret')" width="140">
-          <template #default="{ row }">
-            <span class="mono">{{ row.secretMasked || '****' }}</span>
-          </template>
-        </el-table-column>
+      <template #cell-status="{ row }">
+        <StatusTag
+          :value="enabledOf(row) ? 'ENABLED' : 'DISABLED'"
+          :map="clientStatusMap"
+        />
+      </template>
 
-        <el-table-column :label="t('clients.scopes')" min-width="220">
-          <template #default="{ row }">
-            <div class="tag-list">
-              <el-tag
-                v-for="scope in row.scopes || []"
-                :key="scope"
-                size="small"
-                effect="plain"
-              >
-                {{ scope }}
-              </el-tag>
-              <span v-if="!row.scopes?.length" class="text-muted">
-                {{ t('common.none') }}
-              </span>
-            </div>
-          </template>
-        </el-table-column>
+      <template #cell-secret="{ row }">
+        <span class="mono">{{ row.secretMasked || '****' }}</span>
+      </template>
 
-        <el-table-column :label="t('clients.servers')" min-width="220">
-          <template #default="{ row }">
-            <div class="tag-list">
-              <el-tag
-                v-for="server in row.servers || []"
-                :key="server"
-                size="small"
-                type="info"
-                effect="plain"
-              >
-                {{ server }}
-              </el-tag>
-              <span v-if="!row.servers?.length" class="text-muted">
-                {{ t('common.none') }}
-              </span>
-            </div>
-          </template>
-        </el-table-column>
+      <template #cell-scopes="{ row }">
+        <div class="tag-list">
+          <el-tag
+            v-for="scope in row.scopes || []"
+            :key="scope"
+            size="small"
+            effect="plain"
+          >
+            {{ scope }}
+          </el-tag>
+          <span v-if="!row.scopes?.length" class="text-muted">
+            {{ t('common.none') }}
+          </span>
+        </div>
+      </template>
 
-        <el-table-column :label="t('clients.columns.actions')" width="220" fixed="right">
-          <template #default="{ row }">
-            <div class="table-actions">
-              <el-button link type="primary" @click="openEdit(row)">
-                {{ t('clients.edit') }}
-              </el-button>
-              <el-button
-                link
-                type="warning"
-                :loading="rotatingId === row.clientId"
-                @click="handleRotate(row)"
-              >
-                {{ t('clients.rotateSecret') }}
-              </el-button>
-              <el-button
-                v-if="enabledOf(row)"
-                link
-                type="danger"
-                :loading="disablingId === row.clientId"
-                @click="handleDisable(row)"
-              >
-                {{ t('clients.disable') }}
-              </el-button>
-            </div>
-          </template>
-        </el-table-column>
+      <template #cell-servers="{ row }">
+        <div class="tag-list">
+          <el-tag
+            v-for="server in row.servers || []"
+            :key="server"
+            size="small"
+            type="info"
+            effect="plain"
+          >
+            {{ server }}
+          </el-tag>
+          <span v-if="!row.servers?.length" class="text-muted">
+            {{ t('common.none') }}
+          </span>
+        </div>
+      </template>
 
-        <template #empty>
-          <el-empty v-if="!loading && !error" :image-size="64" :description="t('clients.empty')" />
-        </template>
-      </el-table>
-    </el-card>
+      <template #cell-actions="{ row }">
+        <div class="table-actions">
+          <el-button link type="primary" @click="openEdit(row)">
+            {{ t('clients.edit') }}
+          </el-button>
+          <el-button
+            link
+            type="warning"
+            :loading="rotatingId === row.clientId"
+            @click="handleRotate(row)"
+          >
+            {{ t('clients.rotateSecret') }}
+          </el-button>
+          <el-button
+            v-if="enabledOf(row)"
+            link
+            type="danger"
+            :loading="disablingId === row.clientId"
+            @click="handleDisable(row)"
+          >
+            {{ t('clients.disable') }}
+          </el-button>
+        </div>
+      </template>
+
+      <template #empty>
+        <el-empty
+          v-if="!loading && !error"
+          :image-size="64"
+          :description="keyword ? t('clients.noMatch') : t('clients.empty')"
+        >
+          <el-button v-if="keyword" @click="keyword = ''">
+            {{ t('common.reset') }}
+          </el-button>
+          <el-button v-else type="primary" :icon="Plus" @click="openCreate">
+            {{ t('clients.create') }}
+          </el-button>
+        </el-empty>
+      </template>
+    </DataTable>
 
     <!-- 新建 / 编辑 -->
     <el-dialog
@@ -440,7 +507,7 @@ onMounted(() => {
         <el-button :disabled="submitting" @click="dialogVisible = false">
           {{ t('common.cancel') }}
         </el-button>
-        <el-button type="primary" :loading="submitting" @click="handleSubmit">
+        <el-button type="primary" :loading="submitting" :disabled="submitting" @click="handleSubmit">
           {{ editing ? t('clients.save') : t('clients.create') }}
         </el-button>
       </template>

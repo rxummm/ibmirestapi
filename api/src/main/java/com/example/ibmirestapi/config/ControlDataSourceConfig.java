@@ -7,6 +7,7 @@ import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 
 import javax.sql.DataSource;
 
@@ -41,5 +42,15 @@ public class ControlDataSourceConfig {
     @Bean(name = "controlJdbcTemplate")
     public JdbcTemplate controlJdbcTemplate(@Qualifier("controlDataSource") DataSource dataSource) {
         return new JdbcTemplate(dataSource);
+    }
+
+    /**
+     * Transaction manager for writes to the control database. Annotate the
+     * service methods with {@code @Transactional("controlTransactionManager")}.
+     */
+    @Bean(name = "controlTransactionManager")
+    public DataSourceTransactionManager controlTransactionManager(
+            @Qualifier("controlDataSource") DataSource dataSource) {
+        return new DataSourceTransactionManager(dataSource);
     }
 }

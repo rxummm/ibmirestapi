@@ -14,19 +14,19 @@
 | 服务 | 目录 | 端口 | 访问 |
 |---|---|---|---|
 | REST API | `ibmirestapi/api` | 8080 | http://localhost:8080/swagger-ui/index.html |
-| BFF | `ibmiops/ibmiops-backend` | 8081 | - |
-| ibmiops 控制台 | `ibmiops/ibmiops-frontend` | 5173 | http://localhost:5173 |
+| ~~BFF~~ | `ibmiops/ibmiops-backend` | ~~8081~~ | **已下线** |
+| ~~ibmiops 控制台~~ | `ibmiops/ibmiops-frontend` | ~~5173~~ | **已下线**（功能迁入 5174「工具」分组） |
 | web 管理台 | `ibmirestapi/web` | 5174 | http://localhost:5174 |
 
 ```powershell
 # 后端（各一个终端）
 cd D:\AS400\ibmirestapi\api;            mvn spring-boot:run
-cd D:\AS400\ibmiops\ibmiops-backend;    mvn spring-boot:run
 
 # 前端（各一个终端）
-cd D:\AS400\ibmiops\ibmiops-frontend;   npm run dev
 cd D:\AS400\ibmirestapi\web;            npm run dev
 ```
+
+> ibmiops（5173 / 8081）已下线，功能见 5174 的「工具」分组。
 
 默认配置里的 IBM i 服务器是 H2 mock，不需要真实机器。管理台登录：服务器 `US400CND`，mock 账号 `ADMIN1 / admin-pass` 或 `USER1 / user-pass`。通用测试账号 `ADMIN / 123` 在四台服务器上都可登录（正式上线前删除）。
 

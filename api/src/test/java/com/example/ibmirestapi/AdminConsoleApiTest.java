@@ -1,5 +1,6 @@
 package com.example.ibmirestapi;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -12,6 +13,8 @@ import org.springframework.test.web.servlet.MvcResult;
 import java.util.Map;
 
 import static org.hamcrest.Matchers.greaterThanOrEqualTo;
+import static org.hamcrest.Matchers.hasSize;
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -94,6 +97,38 @@ class AdminConsoleApiTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.content").isArray())
                 .andExpect(jsonPath("$.data.totalElements", greaterThanOrEqualTo(1)));
+    }
+
+    @Test
+    void auditTraceReturnsAllEventsOfOneTraceOldestFirst() throws Exception {
+        String token = adminToken();
+        String traceId = "trace-api-test";
+
+        for (int i = 0; i < 2; i++) {
+            mockMvc.perform(get("/api/v1/servers")
+                            .header("Authorization", bearer(token))
+                            .header("X-Trace-Id", traceId))
+                    .andExpect(status().isOk());
+        }
+
+        MvcResult result = mockMvc.perform(get("/api/v1/admin/audit/trace/" + traceId)
+                        .header("Authorization", bearer(token)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data", hasSize(2)))
+                .andExpect(jsonPath("$.data[0].TRACE_ID").value(traceId))
+                .andExpect(jsonPath("$.data[1].TRACE_ID").value(traceId))
+                .andReturn();
+
+        JsonNode events = objectMapper.readTree(result.getResponse().getContentAsString()).get("data");
+        String first = events.get(0).get("EVENT_TIME").asText();
+        String second = events.get(1).get("EVENT_TIME").asText();
+        assertThat(first.compareTo(second)).isLessThanOrEqualTo(0);
+    }
+
+    @Test
+    void auditTraceRequiresAdminToken() throws Exception {
+        mockMvc.perform(get("/api/v1/admin/audit/trace/some-trace"))
+                .andExpect(status().isUnauthorized());
     }
 
     private String adminToken() throws Exception {

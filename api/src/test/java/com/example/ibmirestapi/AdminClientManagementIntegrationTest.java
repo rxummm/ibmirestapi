@@ -41,7 +41,7 @@ class AdminClientManagementIntegrationTest {
 
     private static final String PREFIX = "it-client-";
     private static final String CSV_HEADER =
-            "ID,EVENT_TIME,EVENT_TYPE,CLIENT_ID,SERVER_ID,METHOD,URI,STATUS,TRACE_ID,DETAIL,DURATION_MS";
+            "ID,EVENT_TIME,EVENT_TYPE,CLIENT_ID,SERVER_ID,METHOD,URI,STATUS,TRACE_ID,TOOL_NAME,DETAIL,DURATION_MS";
 
     @Autowired
     private MockMvc mockMvc;

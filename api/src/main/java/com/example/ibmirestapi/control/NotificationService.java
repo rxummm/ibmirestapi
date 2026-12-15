@@ -4,6 +4,7 @@ import com.example.ibmirestapi.exception.ApiException;
 import com.example.ibmirestapi.exception.ErrorCode;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
@@ -26,17 +27,29 @@ import java.util.UUID;
 public class NotificationService {
 
     private final JdbcTemplate controlJdbcTemplate;
+    private final ApplicationEventPublisher eventPublisher;
 
     public void notifyUser(String username, String title, String content, String link) {
         if (!StringUtils.hasText(username)) {
             return;
         }
+        String id = UUID.randomUUID().toString();
+        String user = user(username);
+        Timestamp createdAt = Timestamp.from(Instant.now());
         controlJdbcTemplate.update(
                 "INSERT INTO NOTIFICATION (ID, USERNAME, TITLE, CONTENT, LINK, READ_FLAG, CREATED_AT)"
                         + " VALUES (?,?,?,?,?,?,?)",
-                UUID.randomUUID().toString(), username.trim().toUpperCase(),
-                truncate(title, 120), truncate(content, 500), truncate(link, 255), "N",
-                Timestamp.from(Instant.now()));
+                id, user, truncate(title, 120), truncate(content, 500), truncate(link, 255), "N",
+                createdAt);
+
+        Map<String, Object> notification = new LinkedHashMap<>();
+        notification.put("id", id);
+        notification.put("title", truncate(title, 120));
+        notification.put("content", truncate(content, 500));
+        notification.put("link", truncate(link, 255));
+        notification.put("readFlag", "N");
+        notification.put("createdAt", createdAt);
+        publish(user, notification);
     }
 
     public Map<String, Object> list(String username, int page, int size) {
@@ -87,19 +100,45 @@ public class NotificationService {
     }
 
     public void markRead(String id, String username) {
+        String user = user(username);
         int updated = controlJdbcTemplate.update(
                 "UPDATE NOTIFICATION SET READ_FLAG = 'Y' WHERE ID = ? AND USERNAME = ?",
-                id, user(username));
+                id, user);
         if (updated == 0) {
             // Same answer for "missing" and "belongs to someone else".
             throw new ApiException(ErrorCode.INVALID_REQUEST, "通知不存在或不属于当前用户: " + id);
         }
+        Map<String, Object> notification = new LinkedHashMap<>();
+        notification.put("id", id);
+        notification.put("readFlag", "Y");
+        publish(user, notification);
     }
 
     public int markAllRead(String username) {
-        return controlJdbcTemplate.update(
+        String user = user(username);
+        int updated = controlJdbcTemplate.update(
                 "UPDATE NOTIFICATION SET READ_FLAG = 'Y' WHERE USERNAME = ? AND READ_FLAG = 'N'",
-                user(username));
+                user);
+        if (updated > 0) {
+            Map<String, Object> notification = new LinkedHashMap<>();
+            notification.put("readFlag", "Y");
+            notification.put("updated", updated);
+            publish(user, notification);
+        }
+        return updated;
+    }
+
+    /**
+     * Announces a change to the SSE registry. A failure here must never fail
+     * the write that triggered it.
+     */
+    private void publish(String username, Map<String, Object> notification) {
+        try {
+            eventPublisher.publishEvent(new NotificationChangedEvent(
+                    username, notification, unreadCount(username)));
+        } catch (RuntimeException e) {
+            log.warn("Failed to publish notification change for {}: {}", username, e.getMessage());
+        }
     }
 
     private String user(String username) {

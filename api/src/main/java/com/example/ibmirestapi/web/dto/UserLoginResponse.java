@@ -16,4 +16,6 @@ public class UserLoginResponse {
     private String serverId;
     private String scope;
     private List<String> permissions;
+    private String refreshToken;
+    private long refreshExpiresIn;
 }

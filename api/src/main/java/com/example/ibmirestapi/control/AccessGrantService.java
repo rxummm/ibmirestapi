@@ -10,6 +10,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
 import java.sql.Timestamp;
@@ -48,6 +49,7 @@ public class AccessGrantService {
 
     private final JdbcTemplate controlJdbcTemplate;
     private final AuthProperties authProperties;
+    private final AccessEpochService accessEpochService;
 
     public List<Map<String, Object>> enabledMenus() {
         try {
@@ -165,6 +167,7 @@ public class AccessGrantService {
                         + " ORDER BY SUBJECT_TYPE, SUBJECT_ID, MENU_KEY");
     }
 
+    @Transactional("controlTransactionManager")
     public Map<String, Object> upsert(UpsertGrantRequest request, String admin) {
         String subjectType = normalize(request.getSubjectType(), "subjectType");
         String subjectId = normalize(request.getSubjectId(), "subjectId");
@@ -211,6 +214,7 @@ public class AccessGrantService {
 
         log.info("audit access-grant admin={} subject={}:{} menu={} cap={}",
                 admin, subjectType, subjectId, menuKey, cap);
+        accessEpochService.bump();
 
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("id", id);
@@ -221,6 +225,7 @@ public class AccessGrantService {
         return result;
     }
 
+    @Transactional("controlTransactionManager")
     public void revoke(String id, String admin) {
         int updated = controlJdbcTemplate.update(
                 "UPDATE ACCESS_GRANT SET STATUS = 'REVOKED', UPDATED_AT = ? WHERE ID = ?",
@@ -228,12 +233,14 @@ public class AccessGrantService {
         if (updated == 0) {
             throw new ApiException(ErrorCode.INVALID_REQUEST, "Grant not found: " + id);
         }
+        accessEpochService.bump();
         log.info("audit access-grant-revoke admin={} grant={}", admin, id);
     }
 
     /**
      * Grants USE for an approved access request (SOURCE=SELF).
      */
+    @Transactional("controlTransactionManager")
     public String grantUseForRequest(String username, String menuKey, String reason) {
         Timestamp now = Timestamp.from(Instant.now());
         List<Map<String, Object>> existing = controlJdbcTemplate.queryForList(
@@ -254,6 +261,7 @@ public class AccessGrantService {
                             + " REASON = ?, UPDATED_AT = ? WHERE ID = ?",
                     CAP_USE, reason, now, id);
         }
+        accessEpochService.bump();
         return id;
     }
 
@@ -262,6 +270,7 @@ public class AccessGrantService {
      * Note: the control datasource has no transaction manager, so a failure
      * mid-way leaves earlier rows applied (they are individually valid).
      */
+    @Transactional("controlTransactionManager")
     public int batchUpsert(BatchGrantRequest request, String admin) {
         if (request.getSubjectIds() == null || request.getSubjectIds().isEmpty()
                 || request.getMenuKeys() == null || request.getMenuKeys().isEmpty()) {
@@ -287,6 +296,7 @@ public class AccessGrantService {
     /**
      * Revokes a personal grant after an approved revoke request.
      */
+    @Transactional("controlTransactionManager")
     public String revokePersonalGrant(String username, String menuKey, String reason) {
         List<Map<String, Object>> existing = controlJdbcTemplate.queryForList(
                 "SELECT ID FROM ACCESS_GRANT WHERE SUBJECT_TYPE = 'USER' AND SUBJECT_ID = ?"
@@ -299,6 +309,7 @@ public class AccessGrantService {
         controlJdbcTemplate.update(
                 "UPDATE ACCESS_GRANT SET STATUS = 'REVOKED', REASON = ?, UPDATED_AT = ? WHERE ID = ?",
                 reason, Timestamp.from(Instant.now()), id);
+        accessEpochService.bump();
         return id;
     }
 

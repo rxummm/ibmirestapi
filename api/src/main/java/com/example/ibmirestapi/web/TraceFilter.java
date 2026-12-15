@@ -14,11 +14,20 @@ import javax.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
+import java.util.regex.Pattern;
 
 @Slf4j
 @Component
 @Order(Ordered.HIGHEST_PRECEDENCE)
 public class TraceFilter extends OncePerRequestFilter {
+
+    /** Request attribute carrying the validated MCP tool name of the call. */
+    public static final String MCP_TOOL_ATTRIBUTE = "mcpTool";
+    public static final String MCP_TOOL_MDC_KEY = "mcpTool";
+    public static final String MCP_TOOL_HEADER = "X-MCP-Tool";
+
+    /** Tool names come from the MCP client, so only a conservative alphabet is accepted. */
+    private static final Pattern MCP_TOOL_PATTERN = Pattern.compile("[A-Za-z0-9._-]{1,40}");
 
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain filterChain)
@@ -28,6 +37,12 @@ public class TraceFilter extends OncePerRequestFilter {
             traceId = UUID.randomUUID().toString().replace("-", "").substring(0, 12);
         }
         MDC.put("traceId", traceId);
+        MDC.put("path", request.getRequestURI());
+        String toolName = validToolName(request.getHeader(MCP_TOOL_HEADER));
+        if (toolName != null) {
+            request.setAttribute(MCP_TOOL_ATTRIBUTE, toolName);
+            MDC.put(MCP_TOOL_MDC_KEY, toolName);
+        }
         response.setHeader("X-Trace-Id", traceId);
         long start = System.nanoTime();
         try {
@@ -44,8 +59,22 @@ public class TraceFilter extends OncePerRequestFilter {
                 }
             } finally {
                 MDC.remove("durationMs");
+                MDC.remove(MCP_TOOL_MDC_KEY);
                 MDC.remove("traceId");
+                MDC.remove("path");
+                MDC.remove("client");
             }
         }
+    }
+
+    /**
+     * @return the header value when it is a well-formed tool name, otherwise
+     *         {@code null} so an invalid header is simply ignored.
+     */
+    private String validToolName(String header) {
+        if (header == null) {
+            return null;
+        }
+        return MCP_TOOL_PATTERN.matcher(header).matches() ? header : null;
     }
 }

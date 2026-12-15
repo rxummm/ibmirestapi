@@ -65,3 +65,15 @@ base = max(EVERYONE 授权, 所有 GROUP 授权)
 2. 在需要使用它的接口加 `@PreAuthorize("@perm.can('...')")`。
 3. 前端用 `v-permission`。
 4. 通过管理台给 USER/GROUP 授权，或让用户申请。
+
+## 7. 区域、审批范围与冷却期
+
+- **ZONE 二分**（`MENU.ZONE`）：
+  - `PUBLIC`：公共菜单，始终 `level=2`（帮助、关于等）；
+  - `WORK`：业务菜单，可自助申请；
+  - `OPS`：保留值，当前双应用架构下不使用；
+  - 父子节点必须同 ZONE，否则拒绝启动 / 返回 400。
+- **申请目录**只返回 `WORK` 区菜单。
+- **审批人范围**：`PRIMARY`（GROUP 范围命中菜单归属组，业务审批）与 `FALLBACK`（ZONE/ALL 范围，IT 兜底）；审批接口返回 `approverScope`。
+- **申请冷却期**：同一用户对同一菜单被拒绝后，`app.access.reject-cooldown-days`（默认 7）天内不能再次提交。
+- **启动巡检**（`AccessConsistencyChecker`）：孤立授权、未知组主体、WORK 菜单无审批人、某组只有 1 名审批人、超过 7 天的 PENDING 都会以 `ACCESS CONSISTENCY` 前缀告警；父子 ZONE 不一致直接拒绝启动。

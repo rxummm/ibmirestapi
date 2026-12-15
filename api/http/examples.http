@@ -1,0 +1,80 @@
+# IBM i REST API 示例请求
+# 用法：VS Code 安装 "REST Client" 扩展后点击每个 ### 上方的 Send Request。
+# IntelliJ HTTP Client 也支持 .http，但动态变量语法不同：把 token 手动粘贴到 @token 即可。
+#
+# 前提：API 已在 http://localhost:8080 启动（mvn spring-boot:run）。
+
+@host = http://localhost:8080
+@server = US400CND
+@clientId = ibmiops
+@clientSecret = change-me-iops
+# 也可以手动粘贴一个 token
+@token = paste-token-here
+
+### 健康检查
+GET {{host}}/actuator/health
+
+### 用 client 凭据换 token（机器调用）
+# @name token
+POST {{host}}/api/v1/auth/token
+Content-Type: application/x-www-form-urlencoded
+
+grant_type=client_credentials&client_id={{clientId}}&client_secret={{clientSecret}}&scope=ibmi.read orders.read
+
+### 管理员登录（AS400 账号）
+# @name adminLogin
+POST {{host}}/api/v1/admin/auth/login
+Content-Type: application/json
+
+{
+  "serverId": "{{server}}",
+  "username": "ADMIN",
+  "password": "123"
+}
+
+### 普通用户登录
+# @name userLogin
+POST {{host}}/api/v1/user/auth/login
+Content-Type: application/json
+
+{
+  "serverId": "{{server}}",
+  "username": "USER1",
+  "password": "user-pass"
+}
+
+### 服务器列表
+GET {{host}}/api/v1/servers
+Authorization: Bearer {{token.response.body.$.access_token}}
+
+### 库列表
+GET {{host}}/api/v1/servers/{{server}}/ibmi/libraries
+Authorization: Bearer {{token.response.body.$.access_token}}
+
+### 表列表
+GET {{host}}/api/v1/servers/{{server}}/ibmi/ORDERLIB/tables
+Authorization: Bearer {{token.response.body.$.access_token}}
+
+### 表数据（分页）
+GET {{host}}/api/v1/servers/{{server}}/ORDERLIB/ORDERS?page=0&size=5
+Authorization: Bearer {{token.response.body.$.access_token}}
+
+### 订单
+GET {{host}}/api/v1/servers/{{server}}/orders?size=5
+Authorization: Bearer {{token.response.body.$.access_token}}
+
+### 订单（keyset 游标）
+GET {{host}}/api/v1/servers/{{server}}/orders/cursor?size=5
+Authorization: Bearer {{token.response.body.$.access_token}}
+
+### 审计日志
+GET {{host}}/api/v1/admin/audit?page=0&size=10
+Authorization: Bearer {{adminLogin.response.body.$.accessToken}}
+
+### 审计导出 CSV
+GET {{host}}/api/v1/admin/audit/export
+Authorization: Bearer {{adminLogin.response.body.$.accessToken}}
+
+### 通知未读数
+GET {{host}}/api/v1/user/notifications/unread-count
+Authorization: Bearer {{userLogin.response.body.$.accessToken}}

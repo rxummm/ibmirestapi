@@ -1,5 +1,6 @@
 package com.example.ibmirestapi.service;
 
+import com.example.ibmirestapi.config.QueryProperties;
 import com.example.ibmirestapi.config.ServerProperties;
 import com.example.ibmirestapi.exception.ApiException;
 import com.example.ibmirestapi.exception.ErrorCode;
@@ -24,12 +25,15 @@ public class GenericQueryService {
 
     private final JdbcTemplate jdbc;
     private final ServerProperties serverProperties;
+    private final QueryProperties queryProperties;
 
-    public GenericQueryService(DataSource dataSource, ServerProperties serverProperties) {
+    public GenericQueryService(DataSource dataSource, ServerProperties serverProperties,
+                               QueryProperties queryProperties) {
         // One template for the whole application: the routing datasource picks
         // the IBM i server per request, so no per-request template is needed.
         this.jdbc = new JdbcTemplate(dataSource);
         this.serverProperties = serverProperties;
+        this.queryProperties = queryProperties;
     }
 
     public PageResult query(String serverId, String library, String table,
@@ -57,6 +61,7 @@ public class GenericQueryService {
         }
         long offset = page * size;
 
+        long startNanos = System.nanoTime();
         try {
             List<String> columns = columns(qualified);
             String sortColumn = sortColumn(columns, sort);
@@ -86,6 +91,21 @@ public class GenericQueryService {
         } catch (DataAccessException e) {
             log.error("Generic query failed for {}", qualified, e);
             throw new ApiException(ErrorCode.IBM_I_ERROR, "Query failed", e);
+        } finally {
+            logSlowQuery(qualified, startNanos);
+        }
+    }
+
+    /**
+     * Logs a warning when the query exceeded the configured threshold. Only the
+     * table name and timings are logged, never filter values or rows.
+     */
+    private void logSlowQuery(String table, long startNanos) {
+        long durationMs = (System.nanoTime() - startNanos) / 1_000_000;
+        long thresholdMs = queryProperties.getSlowThresholdMs();
+        if (thresholdMs > 0 && durationMs > thresholdMs) {
+            log.warn("SLOW QUERY table={} durationMs={} thresholdMs={}",
+                    table, durationMs, thresholdMs);
         }
     }
 

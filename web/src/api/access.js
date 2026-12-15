@@ -14,7 +14,8 @@ export function fetchAccessMenus() {
  * 新增菜单定义。
  * @param {{ menuKey: string, parentKey?: string|null, titleKey: string,
  *           path?: string|null, icon?: string|null, sortNo?: number,
- *           zone?: string|null }} payload
+ *           zone?: 'PUBLIC'|'WORK'|'OPS'|string|null }} payload
+ *        zone 默认 WORK；父子菜单必须同 ZONE，OPS 仅保留给运维菜单。
  */
 export function createAccessMenu(payload) {
   return http.post('/v1/admin/access/menus', payload).then((res) => unwrap(res))
@@ -24,7 +25,8 @@ export function createAccessMenu(payload) {
  * 修改菜单定义（按 menuKey 定位）。
  * @param {string} menuKey
  * @param {{ parentKey?: string|null, titleKey?: string, path?: string|null,
- *           icon?: string|null, sortNo?: number, zone?: string|null }} payload
+ *           icon?: string|null, sortNo?: number,
+ *           zone?: 'PUBLIC'|'WORK'|'OPS'|string|null }} payload
  */
 export function updateAccessMenu(menuKey, payload) {
   return http
@@ -102,6 +104,8 @@ export function revokeAccessGrant(id) {
  * 待审批的权限申请（后端只返回 PENDING）。
  * 行字段为 ID / USERNAME / SERVER_ID / MENU_KEY / REQUEST_TYPE / REASON / STATUS /
  * APPROVER / APPROVE_NOTE / GRANT_ID / CREATED_AT / DECIDED_AT。
+ * APPROVER_SCOPE（camelCase approverScope）：PRIMARY=业务审批，FALLBACK=IT 兜底，
+ * 可能为空（归为“其他”）。
  * REQUEST_TYPE：GRANT=申请授权，REVOKE=申请取消个人授权。
  */
 export function fetchAccessRequests() {

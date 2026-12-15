@@ -4,7 +4,6 @@ import { useI18n } from 'vue-i18n'
 import { Refresh } from '@element-plus/icons-vue'
 import { fetchSystemInfo } from '../../api/system'
 import { formatDateTime, formatUptime } from '../../utils/format'
-import PageHeader from '../../components/PageHeader.vue'
 
 defineOptions({ name: 'system' })
 

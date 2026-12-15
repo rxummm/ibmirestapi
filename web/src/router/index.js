@@ -1,6 +1,8 @@
 import { watch } from 'vue'
 import { createRouter, createWebHistory } from 'vue-router'
+import { ElMessage } from 'element-plus'
 import { useAuthStore } from '../stores/auth'
+import { useTagsStore } from '../stores/tags'
 import { i18n } from '../i18n'
 
 const routes = [
@@ -17,6 +19,12 @@ const routes = [
     meta: { requiresAuth: true },
     children: [
       { path: '', redirect: { name: 'servers' } },
+      {
+        path: 'dashboard',
+        name: 'dashboard',
+        component: () => import('../views/admin/DashboardView.vue'),
+        meta: { titleKey: 'menu.dashboard', icon: 'DataAnalysis', cached: true },
+      },
       {
         path: 'servers',
         name: 'servers',
@@ -35,6 +43,24 @@ const routes = [
         name: 'token-tool',
         component: () => import('../views/admin/TokenToolView.vue'),
         meta: { titleKey: 'menu.tokenTool', icon: 'MagicStick', cached: true },
+      },
+      {
+        path: 'tools/data',
+        name: 'tools-data',
+        component: () => import('../views/admin/tools/DataBrowserView.vue'),
+        meta: { titleKey: 'menu.data', icon: 'Search', cached: true },
+      },
+      {
+        path: 'tools/query',
+        name: 'tools-query',
+        component: () => import('../views/admin/tools/QueryView.vue'),
+        meta: { titleKey: 'menu.query', icon: 'Search', cached: true },
+      },
+      {
+        path: 'tools/modules',
+        name: 'tools-modules',
+        component: () => import('../views/admin/tools/ModuleTestView.vue'),
+        meta: { titleKey: 'menu.moduleTest', icon: 'Tickets', cached: true },
       },
       {
         path: 'system',
@@ -79,6 +105,24 @@ const routes = [
         meta: { titleKey: 'menu.passwordReset', icon: 'Key' },
       },
       {
+        path: 'routes',
+        name: 'routes',
+        component: () => import('../views/admin/RoutesView.vue'),
+        meta: { titleKey: 'menu.routes', icon: 'Guide', cached: true },
+      },
+      {
+        path: 'help',
+        name: 'help',
+        component: () => import('../views/admin/HelpView.vue'),
+        meta: { titleKey: 'menu.help', icon: 'QuestionFilled' },
+      },
+      {
+        path: 'about',
+        name: 'about',
+        component: () => import('../views/admin/AboutView.vue'),
+        meta: { titleKey: 'menu.about', icon: 'InfoFilled' },
+      },
+      {
         path: '403',
         name: 'forbidden',
         component: () => import('../views/ForbiddenView.vue'),
@@ -121,9 +165,11 @@ router.beforeEach((to) => {
     if (!auth.token) {
       return { name: 'login', query: { redirect: to.fullPath } }
     }
-    // token 已过期：清理后重新登录
+    // token 已过期：清理认证与标签后重新登录
     if (auth.expiresAt && Date.now() >= auth.expiresAt) {
       auth.clear()
+      useTagsStore().clear()
+      ElMessage.warning(i18n.global.t('header.sessionExpired'))
       return { name: 'login', query: { redirect: to.fullPath } }
     }
   }

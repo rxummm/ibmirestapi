@@ -1,0 +1,29 @@
+# Alertmanager 示例配置（按实际环境修改）
+route:
+  receiver: default
+  group_by: [alertname]
+  group_wait: 30s
+  group_interval: 5m
+  repeat_interval: 4h
+  routes:
+    - matchers: [severity="critical"]
+      receiver: critical
+      repeat_interval: 1h
+
+receivers:
+  - name: default
+    webhook_configs:
+      - url: http://localhost:5001/alerts
+        send_resolved: true
+
+  - name: critical
+    email_configs:
+      - to: ops@example.com
+        from: alertmanager@example.com
+        smarthost: smtp.example.com:587
+        auth_username: alertmanager@example.com
+        auth_password: change-me
+        require_tls: true
+    webhook_configs:
+      - url: http://localhost:5001/alerts
+        send_resolved: true

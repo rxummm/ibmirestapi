@@ -6,6 +6,7 @@ import com.example.ibmirestapi.config.ServerContext;
 import com.example.ibmirestapi.config.ServerProperties;
 import com.example.ibmirestapi.exception.ApiException;
 import com.example.ibmirestapi.exception.ErrorCode;
+import com.example.ibmirestapi.web.TraceFilter;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.slf4j.MDC;
@@ -83,16 +84,18 @@ public class ServerInterceptor implements HandlerInterceptor {
         long duration = start == null ? 0 : System.currentTimeMillis() - (Long) start;
         String uri = request.getRequestURI();
 
+        String toolName = (String) request.getAttribute(TraceFilter.MCP_TOOL_ATTRIBUTE);
+
         if (uri.startsWith("/api/v1/")) {
             String detail = ex == null ? null : ex.getClass().getSimpleName() + ": " + ex.getMessage();
             auditService.record(AuditEvent.request(
                     clientId(), serverId, request.getMethod(), uri,
-                    response.getStatus(), MDC.get("traceId"), detail, duration));
+                    response.getStatus(), MDC.get("traceId"), toolName, detail, duration));
         }
 
         if (serverId != null) {
-            log.info("audit server={} method={} uri={} status={} client={} durationMs={}",
-                    serverId, request.getMethod(), uri, response.getStatus(), clientId(), duration);
+            log.info("audit server={} method={} uri={} status={} client={} tool={} durationMs={}",
+                    serverId, request.getMethod(), uri, response.getStatus(), clientId(), toolName, duration);
         }
         ServerContext.clear();
     }

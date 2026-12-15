@@ -2,6 +2,7 @@ package com.example.ibmirestapi;
 
 import com.example.ibmirestapi.audit.AuditService;
 import com.example.ibmirestapi.config.AuditProperties;
+import com.example.ibmirestapi.config.QueryProperties;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
@@ -29,7 +30,7 @@ class AuditRetentionTest {
         AuditProperties properties = new AuditProperties();
         properties.setRetentionDays(30);
 
-        int deleted = new AuditService(jdbc, properties).cleanupExpired();
+        int deleted = new AuditService(jdbc, properties, new QueryProperties()).cleanupExpired();
 
         assertThat(deleted).isEqualTo(1);
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM AUDIT_LOG", Integer.class)).isEqualTo(1);
@@ -45,7 +46,7 @@ class AuditRetentionTest {
         AuditProperties properties = new AuditProperties();
         properties.setRetentionDays(0);
 
-        assertThat(new AuditService(jdbc, properties).cleanupExpired()).isZero();
+        assertThat(new AuditService(jdbc, properties, new QueryProperties()).cleanupExpired()).isZero();
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM AUDIT_LOG", Integer.class)).isEqualTo(1);
     }
 

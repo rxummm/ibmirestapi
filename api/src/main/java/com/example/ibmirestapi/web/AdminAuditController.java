@@ -7,6 +7,7 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -23,10 +24,10 @@ import java.util.StringJoiner;
 public class AdminAuditController {
 
     private static final String CSV_HEADER =
-            "ID,EVENT_TIME,EVENT_TYPE,CLIENT_ID,SERVER_ID,METHOD,URI,STATUS,TRACE_ID,DETAIL,DURATION_MS";
+            "ID,EVENT_TIME,EVENT_TYPE,CLIENT_ID,SERVER_ID,METHOD,URI,STATUS,TRACE_ID,TOOL_NAME,DETAIL,DURATION_MS";
     private static final List<String> CSV_COLUMNS = List.of(
             "ID", "EVENT_TIME", "EVENT_TYPE", "CLIENT_ID", "SERVER_ID",
-            "METHOD", "URI", "STATUS", "TRACE_ID", "DETAIL", "DURATION_MS");
+            "METHOD", "URI", "STATUS", "TRACE_ID", "TOOL_NAME", "DETAIL", "DURATION_MS");
 
     private final AuditService auditService;
 
@@ -39,6 +40,11 @@ public class AdminAuditController {
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
         return ApiResponse.ok(auditService.query(client, server, status, traceId, page, size));
+    }
+
+    @GetMapping(value = "/trace/{traceId}")
+    public ApiResponse<List<Map<String, Object>>> trace(@PathVariable String traceId) {
+        return ApiResponse.ok(auditService.trace(traceId));
     }
 
     @GetMapping(value = "/export", produces = "text/csv")

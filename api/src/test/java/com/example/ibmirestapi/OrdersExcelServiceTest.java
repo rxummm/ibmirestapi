@@ -112,6 +112,49 @@ class OrdersExcelServiceTest {
         assertThat(rowsIn(limited.getData())).isEqualTo(2);
     }
 
+    @Test
+    void importErrorIncludesRawRowValues() throws Exception {
+        OrdersExcelService service = new OrdersExcelService(ordersMapper);
+
+        byte[] xlsx = xlsx(new Object[][]{
+                {"ORDER_ID", "CUSTOMER_ID", "STATUS", "AMOUNT", "CREATED_AT"},
+                {9002, 0, "OPEN", 10.5, ""}
+        });
+
+        Map<String, Object> result = service.importOrders(new ByteArrayInputStream(xlsx));
+
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> errors = (List<Map<String, Object>>) result.get("errors");
+        assertThat(errors).hasSize(1);
+        @SuppressWarnings("unchecked")
+        Map<String, Object> values = (Map<String, Object>) errors.get(0).get("values");
+        assertThat(values)
+                .containsEntry("ORDER_ID", "9002")
+                .containsEntry("CUSTOMER_ID", "0")
+                .containsEntry("STATUS", "OPEN")
+                .containsEntry("AMOUNT", "10.5")
+                .containsEntry("CREATED_AT", "");
+    }
+
+    @Test
+    void templateHasExportHeaderAndSampleRow() throws Exception {
+        OrdersExcelService service = new OrdersExcelService(ordersMapper);
+
+        try (Workbook workbook = new XSSFWorkbook(new ByteArrayInputStream(service.template()))) {
+            Sheet sheet = workbook.getSheetAt(0);
+            Row header = sheet.getRow(0);
+            assertThat(header.getCell(0).getStringCellValue()).isEqualTo("ORDER_ID");
+            assertThat(header.getCell(1).getStringCellValue()).isEqualTo("CUSTOMER_ID");
+            assertThat(header.getCell(2).getStringCellValue()).isEqualTo("STATUS");
+            assertThat(header.getCell(3).getStringCellValue()).isEqualTo("AMOUNT");
+            assertThat(header.getCell(4).getStringCellValue()).isEqualTo("CREATED_AT");
+
+            Row sample = sheet.getRow(1);
+            assertThat(sample.getCell(0).getNumericCellValue()).isEqualTo(1001d);
+            assertThat(sample.getCell(2).getStringCellValue()).isEqualTo("OPEN");
+        }
+    }
+
     private int rowsIn(byte[] xlsx) throws Exception {
         try (Workbook workbook = new XSSFWorkbook(new ByteArrayInputStream(xlsx))) {
             Sheet sheet = workbook.getSheetAt(0);

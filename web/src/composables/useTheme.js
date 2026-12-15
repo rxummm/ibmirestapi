@@ -46,11 +46,17 @@ export function useTheme() {
     persistTheme()
   }
 
+  const setDark = (value) => {
+    isDark.value = Boolean(value)
+    applyTheme()
+    persistTheme()
+  }
+
   const setThemeColor = (name) => {
     themeColor.value = normalizeColor(name)
     applyTheme()
     persistTheme()
   }
 
-  return { isDark, themeColor, themeColors: THEME_COLORS, toggleTheme, setThemeColor }
+  return { isDark, themeColor, themeColors: THEME_COLORS, toggleTheme, setDark, setThemeColor }
 }

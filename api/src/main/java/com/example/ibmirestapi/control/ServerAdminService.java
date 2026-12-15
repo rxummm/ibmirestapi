@@ -10,6 +10,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.dao.EmptyResultDataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
 import java.sql.Timestamp;
@@ -52,6 +53,7 @@ public class ServerAdminService {
     private final JdbcTemplate controlJdbcTemplate;
     private final AuditService auditService;
 
+    @Transactional("controlTransactionManager")
     public Map<String, Object> create(ServerUpsertRequest request, String admin) {
         if (request == null) {
             throw new ApiException(ErrorCode.INVALID_REQUEST, "Request body is required");
@@ -81,6 +83,7 @@ public class ServerAdminService {
         return result(serverId, true);
     }
 
+    @Transactional("controlTransactionManager")
     public Map<String, Object> update(String serverId, Map<String, Object> patch, String admin) {
         String id = normalizeId(serverId);
         ServerUpsertRequest current = load(id);
@@ -116,6 +119,7 @@ public class ServerAdminService {
         return result;
     }
 
+    @Transactional("controlTransactionManager")
     public Map<String, Object> delete(String serverId, String admin) {
         String id = normalizeId(serverId);
         if (!exists(id)) {

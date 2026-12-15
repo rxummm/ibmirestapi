@@ -1,5 +1,6 @@
 package com.example.ibmirestapi.control;
 
+import com.example.ibmirestapi.config.AccessProperties;
 import com.example.ibmirestapi.exception.ApiException;
 import com.example.ibmirestapi.exception.ErrorCode;
 import com.example.ibmirestapi.service.MenuService;
@@ -7,9 +8,11 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 
 import java.sql.Timestamp;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -35,6 +38,7 @@ public class AccessRequestService {
     private final MenuService menuService;
     private final ApproverService approverService;
     private final NotificationService notificationService;
+    private final AccessProperties accessProperties;
 
     public List<Map<String, Object>> catalog(String username, String serverId) {
         Map<String, Integer> levels = menuService.levelsFor(serverId, username);
@@ -92,6 +96,7 @@ public class AccessRequestService {
         if (pending != null && pending > 0) {
             throw new ApiException(ErrorCode.INVALID_REQUEST, "已有待审批的申请");
         }
+        requireCooldownElapsed(user, menu);
 
         String id = UUID.randomUUID().toString();
         controlJdbcTemplate.update(
@@ -154,6 +159,26 @@ public class AccessRequestService {
                 "SELECT * FROM ACCESS_REQUEST WHERE STATUS = 'PENDING' ORDER BY CREATED_AT");
     }
 
+    /**
+     * Inbox annotated with the scope the given administrator would decide
+     * under: PRIMARY (GROUP match), FALLBACK (ZONE/ALL match) or null.
+     */
+    public List<Map<String, Object>> inbox(String admin) {
+        List<Map<String, Object>> rows = inbox();
+        if (admin == null) {
+            return rows;
+        }
+        List<Map<String, Object>> result = new ArrayList<>();
+        for (Map<String, Object> row : rows) {
+            Map<String, Object> item = new LinkedHashMap<>(row);
+            item.put("approverScope",
+                    approverService.scopeFor(String.valueOf(row.get("MENU_KEY")), admin));
+            result.add(item);
+        }
+        return result;
+    }
+
+    @Transactional("controlTransactionManager")
     public void approve(String id, String admin, String note) {
         Map<String, Object> request = pending(id);
         String username = String.valueOf(request.get("USERNAME"));
@@ -181,6 +206,7 @@ public class AccessRequestService {
         log.info("audit access-request-approve admin={} request={} grant={}", admin, id, grantId);
     }
 
+    @Transactional("controlTransactionManager")
     public void reject(String id, String admin, String note) {
         Map<String, Object> request = pending(id);
         String username = String.valueOf(request.get("USERNAME"));
@@ -197,6 +223,46 @@ public class AccessRequestService {
         notificationService.notifyUser(username, "权限申请已拒绝",
                 "您申请的菜单 " + menuKey + " 已被拒绝。", "/access");
         log.info("audit access-request-reject admin={} request={}", admin, id);
+    }
+
+    private boolean isWorkZone(Map<String, Object> menu) {
+        Object value = menu.get("ZONE");
+        return value == null || !StringUtils.hasText(String.valueOf(value))
+                || MenuService.ZONE_WORK.equalsIgnoreCase(String.valueOf(value).trim());
+    }
+
+    /**
+     * A rejected request blocks a new request for the same user and menu
+     * until the configured cooldown has elapsed.
+     */
+    private void requireCooldownElapsed(String user, String menu) {
+        int cooldownDays = accessProperties.getRejectCooldownDays();
+        if (cooldownDays <= 0) {
+            return;
+        }
+        List<Timestamp> decided = controlJdbcTemplate.queryForList(
+                "SELECT DECIDED_AT FROM ACCESS_REQUEST WHERE USERNAME = ? AND MENU_KEY = ?"
+                        + " AND STATUS = 'REJECTED' AND DECIDED_AT IS NOT NULL"
+                        + " ORDER BY DECIDED_AT DESC",
+                Timestamp.class, user, menu);
+        if (decided.isEmpty()) {
+            return;
+        }
+        Instant now = Instant.now();
+        Instant until = decided.get(0).toInstant().plus(Duration.ofDays(cooldownDays));
+        if (now.isBefore(until)) {
+            throw new ApiException(ErrorCode.INVALID_REQUEST,
+                    "该菜单申请刚被拒绝，冷却期未结束，剩余 " + remainingDays(now, until) + " 天");
+        }
+    }
+
+    private long remainingDays(Instant now, Instant until) {
+        Duration left = Duration.between(now, until);
+        long days = left.toDays();
+        if (left.minusDays(days).compareTo(Duration.ZERO) > 0) {
+            days++;
+        }
+        return Math.max(1, days);
     }
 
     private Map<String, Object> pending(String id) {

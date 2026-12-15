@@ -9,6 +9,9 @@ import {
   fetchAccessMenus,
   updateAccessMenu,
 } from '../../api/access'
+import IconPicker from '../../components/IconPicker.vue'
+import { MENU_ZONES, menuZoneCode, menuZoneOf } from '../../utils/menuZone'
+import { useFormDraft } from '../../composables/useFormDraft'
 
 defineOptions({ name: 'menus' })
 
@@ -56,8 +59,32 @@ function sortNoOf(row) {
   return field(row, 'sortNo', 'SORT_NO')
 }
 
-function zoneOf(row) {
-  return field(row, 'zone', 'ZONE')
+function zoneCodeOf(row) {
+  return menuZoneOf(row)
+}
+
+function zoneLabel(code) {
+  const value = menuZoneCode(code)
+  if (!value) return t('menus.zone.none')
+  const key = `menus.zone.${value}`
+  return te(key) ? t(key) : value
+}
+
+function zoneTagType(code) {
+  switch (menuZoneCode(code)) {
+    case 'PUBLIC':
+      return 'success'
+    case 'WORK':
+      return 'primary'
+    case 'OPS':
+      return 'warning'
+    default:
+      return 'info'
+  }
+}
+
+function zoneOptionLabel(zone) {
+  return zone === 'OPS' ? t('menus.zone.opsNotRecommended') : zoneLabel(zone)
 }
 
 function levelOf(row) {
@@ -135,6 +162,7 @@ function collectKeys(node, keys) {
 const dialogVisible = ref(false)
 const editing = ref(false)
 const submitting = ref(false)
+const submitError = ref('')
 const formRef = ref()
 
 const form = reactive({
@@ -144,7 +172,15 @@ const form = reactive({
   path: '',
   icon: '',
   sortNo: 0,
-  zone: '',
+  zone: 'WORK',
+})
+
+/* 未提交内容按「表单 + ID」存草稿：新增一份，编辑时每条菜单一份。 */
+const draftScope = ref('')
+const draft = useFormDraft({
+  form,
+  scope: () => draftScope.value,
+  enabled: () => dialogVisible.value && !submitting.value,
 })
 
 const rules = computed(() => ({
@@ -169,8 +205,27 @@ const parentOptions = computed(() => {
     }))
 })
 
+/** 上级菜单所在区域；父子 ZONE 必须一致，后端会校验。 */
+const parentZone = computed(() => {
+  if (!form.parentKey) return ''
+  const node = findNode(menuTree.value, form.parentKey)
+  return node ? zoneCodeOf(node) : ''
+})
+
+const zoneMismatch = computed(
+  () => Boolean(parentZone.value && form.zone && parentZone.value !== form.zone),
+)
+
+/** 保留历史数据里的非标准 ZONE，避免编辑时被静默改写。 */
+const zoneOptions = computed(() => {
+  const current = menuZoneCode(form.zone)
+  return current && !MENU_ZONES.includes(current) ? [...MENU_ZONES, current] : MENU_ZONES
+})
+
 function openCreate() {
   editing.value = false
+  submitError.value = ''
+  draftScope.value = 'menus:create'
   Object.assign(form, {
     menuKey: '',
     parentKey: '',
@@ -178,14 +233,17 @@ function openCreate() {
     path: '',
     icon: '',
     sortNo: 0,
-    zone: '',
+    zone: 'WORK',
   })
   dialogVisible.value = true
+  draft.restore()
   nextTick(() => formRef.value?.clearValidate())
 }
 
 function openEdit(row) {
   editing.value = true
+  submitError.value = ''
+  draftScope.value = `menus:edit:${menuKeyOf(row)}`
   Object.assign(form, {
     menuKey: menuKeyOf(row),
     parentKey: parentOf(row),
@@ -193,13 +251,15 @@ function openEdit(row) {
     path: String(pathOf(row) ?? ''),
     icon: String(iconOf(row) ?? ''),
     sortNo: Number(sortNoOf(row) ?? 0) || 0,
-    zone: String(zoneOf(row) ?? ''),
+    zone: zoneCodeOf(row) || 'WORK',
   })
   dialogVisible.value = true
+  draft.restore()
   nextTick(() => formRef.value?.clearValidate())
 }
 
 async function handleSubmit() {
+  if (submitting.value) return
   const valid = await formRef.value?.validate().catch(() => false)
   if (!valid) return
 
@@ -211,7 +271,7 @@ async function handleSubmit() {
       path: form.path.trim() || null,
       icon: form.icon.trim() || null,
       sortNo: Number(form.sortNo) || 0,
-      zone: form.zone.trim() || null,
+      zone: form.zone || null,
     }
 
     if (editing.value) {
@@ -222,10 +282,12 @@ async function handleSubmit() {
       ElMessage.success(t('menus.createSuccess'))
     }
 
+    draft.clear()
     dialogVisible.value = false
     await loadMenus()
-  } catch {
-    // 错误提示由 Axios 拦截器统一展示后端 message
+  } catch (error) {
+    // 全局提示由 Axios 拦截器展示；对话框内保留后端 message（如父子 ZONE 不一致）。
+    submitError.value = error?.response?.data?.message || t('menus.submitFailed')
   } finally {
     submitting.value = false
   }
@@ -340,9 +402,11 @@ onMounted(loadMenus)
           </template>
         </el-table-column>
 
-        <el-table-column :label="t('menus.columns.zone')" width="110">
+        <el-table-column :label="t('menus.columns.zone')" width="120">
           <template #default="{ row }">
-            <span>{{ zoneOf(row) || '-' }}</span>
+            <el-tag :type="zoneTagType(zoneCodeOf(row))" size="small" effect="plain">
+              {{ zoneLabel(zoneCodeOf(row)) }}
+            </el-tag>
           </template>
         </el-table-column>
 
@@ -397,6 +461,15 @@ onMounted(loadMenus)
         label-width="120px"
         @submit.prevent="handleSubmit"
       >
+        <el-alert
+          v-if="submitError"
+          :title="submitError"
+          type="error"
+          show-icon
+          :closable="false"
+          class="mb16"
+        />
+
         <el-form-item :label="t('menus.form.menuKey')" prop="menuKey">
           <el-input
             v-model="form.menuKey"
@@ -443,12 +516,7 @@ onMounted(loadMenus)
         </el-form-item>
 
         <el-form-item :label="t('menus.form.icon')" prop="icon">
-          <el-input
-            v-model="form.icon"
-            :placeholder="t('menus.form.iconPlaceholder')"
-            :disabled="submitting"
-            maxlength="40"
-          />
+          <IconPicker v-model="form.icon" :disabled="submitting" />
         </el-form-item>
 
         <el-form-item :label="t('menus.form.sortNo')" prop="sortNo">
@@ -462,12 +530,25 @@ onMounted(loadMenus)
         </el-form-item>
 
         <el-form-item :label="t('menus.form.zone')" prop="zone">
-          <el-input
+          <el-select
             v-model="form.zone"
+            class="full-width"
             :placeholder="t('menus.form.zonePlaceholder')"
             :disabled="submitting"
-            maxlength="16"
-          />
+          >
+            <el-option
+              v-for="zone in zoneOptions"
+              :key="zone"
+              :label="zoneOptionLabel(zone)"
+              :value="zone"
+            />
+          </el-select>
+          <div v-if="form.zone === 'OPS'" class="form-hint">
+            {{ t('menus.zone.opsWarning') }}
+          </div>
+          <div v-if="zoneMismatch" class="form-hint form-hint--warning">
+            {{ t('menus.zone.parentMismatch', { zone: zoneLabel(parentZone) }) }}
+          </div>
         </el-form-item>
       </el-form>
 
@@ -475,7 +556,7 @@ onMounted(loadMenus)
         <el-button :disabled="submitting" @click="dialogVisible = false">
           {{ t('common.cancel') }}
         </el-button>
-        <el-button type="primary" :loading="submitting" @click="handleSubmit">
+        <el-button type="primary" :loading="submitting" :disabled="submitting" @click="handleSubmit">
           {{ t('menus.submit') }}
         </el-button>
       </template>
@@ -504,5 +585,16 @@ onMounted(loadMenus)
 
 .full-width {
   width: 100%;
+}
+
+.form-hint {
+  margin-top: 4px;
+  color: var(--app-text-muted);
+  font-size: var(--app-font-xs);
+  line-height: 1.4;
+}
+
+.form-hint--warning {
+  color: var(--app-warning);
 }
 </style>

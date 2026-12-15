@@ -69,9 +69,15 @@ public class SecurityStartupValidator implements ApplicationRunner {
         }
 
         SecurityProperties.Jwt jwt = securityProperties.getJwt();
+        boolean hasKeyStore = jwt != null && StringUtils.hasText(jwt.getKeyStore());
+        boolean hasKeyRing = jwt != null && jwt.getKeys() != null && jwt.getKeys().values().stream()
+                .anyMatch(def -> def != null
+                        && StringUtils.hasText(def.getPrivateKey())
+                        && StringUtils.hasText(def.getPublicKey()));
         boolean missingKey = jwt == null
-                || !StringUtils.hasText(jwt.getRsaPrivateKey())
-                || !StringUtils.hasText(jwt.getRsaPublicKey());
+                || (!hasKeyStore && !hasKeyRing
+                    && (!StringUtils.hasText(jwt.getRsaPrivateKey())
+                        || !StringUtils.hasText(jwt.getRsaPublicKey())));
         if (missingKey) {
             problems.add("JWT RSA key pair is not configured (app.security.jwt.rsa-private-key / rsa-public-key):"
                     + " an ephemeral key is generated at startup, so every restart invalidates all tokens");

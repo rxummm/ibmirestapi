@@ -1,6 +1,9 @@
 package com.example.ibmirestapi.audit;
 
 import com.example.ibmirestapi.config.AuditProperties;
+import com.example.ibmirestapi.config.QueryProperties;
+import com.example.ibmirestapi.exception.ApiException;
+import com.example.ibmirestapi.exception.ErrorCode;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.dao.DataAccessException;
@@ -19,6 +22,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.Supplier;
 
 @Slf4j
 @Service
@@ -28,15 +32,18 @@ public class AuditService {
     private static final int MAX_PAGE_SIZE = 100;
     private static final int MAX_EXPORT_ROWS = 10000;
     private static final String COLUMNS = "ID, EVENT_TIME, EVENT_TYPE, CLIENT_ID, SERVER_ID,"
-            + " METHOD, URI, STATUS, TRACE_ID, DETAIL, DURATION_MS";
+            + " METHOD, URI, STATUS, TRACE_ID, TOOL_NAME, DETAIL, DURATION_MS";
 
     private final JdbcTemplate auditJdbcTemplate;
     private final AuditProperties auditProperties;
+    private final QueryProperties queryProperties;
 
     public AuditService(@Qualifier("auditJdbcTemplate") JdbcTemplate auditJdbcTemplate,
-                        AuditProperties auditProperties) {
+                        AuditProperties auditProperties,
+                        QueryProperties queryProperties) {
         this.auditJdbcTemplate = auditJdbcTemplate;
         this.auditProperties = auditProperties;
+        this.queryProperties = queryProperties;
     }
 
     @PostConstruct
@@ -62,13 +69,51 @@ public class AuditService {
                         + "URI VARCHAR(255),"
                         + "STATUS INT,"
                         + "TRACE_ID VARCHAR(64),"
+                        + "TOOL_NAME VARCHAR(40),"
                         + "DETAIL VARCHAR(500),"
                         + "DURATION_MS BIGINT)");
                 log.info("Created audit table {}", TABLE);
             }
+            ensureColumn("TOOL_NAME", "VARCHAR(40)");
+            ensureIndexes();
             cleanupExpired();
         } catch (DataAccessException e) {
             log.warn("Audit storage is not available: {}", e.getMostSpecificCause().getMessage());
+        }
+    }
+
+    /**
+     * Adds a column to an audit table created by an older release. The column
+     * is only added when the catalog says it is missing, so this is safe on
+     * every startup (Db2 for i has no ADD COLUMN IF NOT EXISTS).
+     */
+    private void ensureColumn(String name, String definition) {
+        Boolean exists = auditJdbcTemplate.execute((ConnectionCallback<Boolean>) connection -> {
+            try (ResultSet rs = connection.getMetaData()
+                    .getColumns(connection.getCatalog(), null, TABLE, name)) {
+                return rs.next();
+            }
+        });
+        if (!Boolean.TRUE.equals(exists)) {
+            auditJdbcTemplate.execute("ALTER TABLE " + TABLE + " ADD COLUMN " + name + " " + definition);
+            log.info("Added column {} to {}", name, TABLE);
+        }
+    }
+
+    /**
+     * Creates the admin-console query indexes; existing indexes fail and are
+     * ignored, so this is safe on every startup.
+     */
+    private void ensureIndexes() {
+        createIndex("IDX_AUDIT_LOG_EVENT_TIME", "AUDIT_LOG (EVENT_TIME)");
+        createIndex("IDX_AUDIT_LOG_CLIENT", "AUDIT_LOG (CLIENT_ID)");
+    }
+
+    private void createIndex(String name, String target) {
+        try {
+            auditJdbcTemplate.execute("CREATE INDEX " + name + " ON " + target);
+        } catch (DataAccessException e) {
+            // Already exists (or the store does not support it): nothing to do.
         }
     }
 
@@ -79,8 +124,9 @@ public class AuditService {
         try {
             auditJdbcTemplate.update(
                     "INSERT INTO " + TABLE
-                            + " (ID, EVENT_TIME, EVENT_TYPE, CLIENT_ID, SERVER_ID, METHOD, URI, STATUS, TRACE_ID, DETAIL, DURATION_MS)"
-                            + " VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                            + " (ID, EVENT_TIME, EVENT_TYPE, CLIENT_ID, SERVER_ID, METHOD, URI, STATUS,"
+                            + " TRACE_ID, TOOL_NAME, DETAIL, DURATION_MS)"
+                            + " VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
                     UUID.randomUUID().toString(),
                     Timestamp.from(event.getEventTime()),
                     event.getEventType(),
@@ -90,6 +136,7 @@ public class AuditService {
                     event.getUri(),
                     event.getStatus(),
                     event.getTraceId(),
+                    event.getToolName(),
                     event.getDetail(),
                     event.getDurationMs());
         } catch (DataAccessException e) {
@@ -105,20 +152,22 @@ public class AuditService {
         int safeSize = Math.min(Math.max(size, 1), MAX_PAGE_SIZE);
         long offset = (long) safePage * safeSize;
 
-        Long total = auditJdbcTemplate.queryForObject(
-                "SELECT COUNT(*) FROM " + TABLE + filter.where, Long.class, filter.args.toArray());
-        List<Map<String, Object>> rows = auditJdbcTemplate.queryForList(
-                "SELECT " + COLUMNS + " FROM " + TABLE + filter.where
-                        + " ORDER BY EVENT_TIME DESC OFFSET " + offset
-                        + " ROWS FETCH NEXT " + safeSize + " ROWS ONLY",
-                filter.args.toArray());
+        return timedQuery(() -> {
+            Long total = auditJdbcTemplate.queryForObject(
+                    "SELECT COUNT(*) FROM " + TABLE + filter.where, Long.class, filter.args.toArray());
+            List<Map<String, Object>> rows = auditJdbcTemplate.queryForList(
+                    "SELECT " + COLUMNS + " FROM " + TABLE + filter.where
+                            + " ORDER BY EVENT_TIME DESC OFFSET " + offset
+                            + " ROWS FETCH NEXT " + safeSize + " ROWS ONLY",
+                    filter.args.toArray());
 
-        Map<String, Object> result = new LinkedHashMap<>();
-        result.put("content", rows);
-        result.put("page", safePage);
-        result.put("size", safeSize);
-        result.put("totalElements", total == null ? 0 : total);
-        return result;
+            Map<String, Object> result = new LinkedHashMap<>();
+            result.put("content", rows);
+            result.put("page", safePage);
+            result.put("size", safeSize);
+            result.put("totalElements", total == null ? 0 : total);
+            return result;
+        });
     }
 
     /**
@@ -127,18 +176,52 @@ public class AuditService {
      */
     public ExportResult export(String client, String server, Integer status, String traceId) {
         Filter filter = filter(client, server, status, traceId);
-        Long total = auditJdbcTemplate.queryForObject(
-                "SELECT COUNT(*) FROM " + TABLE + filter.where, Long.class, filter.args.toArray());
-        List<Map<String, Object>> rows = auditJdbcTemplate.queryForList(
-                "SELECT " + COLUMNS + " FROM " + TABLE + filter.where
-                        + " ORDER BY EVENT_TIME DESC"
-                        + " OFFSET 0 ROWS FETCH NEXT " + (MAX_EXPORT_ROWS + 1) + " ROWS ONLY",
-                filter.args.toArray());
-        boolean truncated = rows.size() > MAX_EXPORT_ROWS;
-        if (truncated) {
-            rows = new ArrayList<>(rows.subList(0, MAX_EXPORT_ROWS));
+        return timedQuery(() -> {
+            Long total = auditJdbcTemplate.queryForObject(
+                    "SELECT COUNT(*) FROM " + TABLE + filter.where, Long.class, filter.args.toArray());
+            List<Map<String, Object>> rows = auditJdbcTemplate.queryForList(
+                    "SELECT " + COLUMNS + " FROM " + TABLE + filter.where
+                            + " ORDER BY EVENT_TIME DESC"
+                            + " OFFSET 0 ROWS FETCH NEXT " + (MAX_EXPORT_ROWS + 1) + " ROWS ONLY",
+                    filter.args.toArray());
+            boolean truncated = rows.size() > MAX_EXPORT_ROWS;
+            List<Map<String, Object>> capped = truncated
+                    ? new ArrayList<>(rows.subList(0, MAX_EXPORT_ROWS)) : rows;
+            return new ExportResult(capped, total == null ? 0 : total, truncated);
+        });
+    }
+
+    /**
+     * All audit events of one trace id, oldest first, so a request can be
+     * followed across services in the admin console.
+     */
+    public List<Map<String, Object>> trace(String traceId) {
+        if (!StringUtils.hasText(traceId)) {
+            throw new ApiException(ErrorCode.INVALID_REQUEST, "traceId is required");
         }
-        return new ExportResult(rows, total == null ? 0 : total, truncated);
+        return timedQuery(() -> auditJdbcTemplate.queryForList(
+                "SELECT " + COLUMNS + " FROM " + TABLE
+                        + " WHERE TRACE_ID = ? ORDER BY EVENT_TIME ASC",
+                traceId));
+    }
+
+    /**
+     * Runs a read query and logs a SLOW QUERY warning when it exceeds
+     * {@code app.query.slow-threshold-ms}. Only the table name and timings are
+     * logged, never filter values or result rows.
+     */
+    private <T> T timedQuery(Supplier<T> action) {
+        long startNanos = System.nanoTime();
+        try {
+            return action.get();
+        } finally {
+            long durationMs = (System.nanoTime() - startNanos) / 1_000_000;
+            long thresholdMs = queryProperties.getSlowThresholdMs();
+            if (thresholdMs > 0 && durationMs > thresholdMs) {
+                log.warn("SLOW QUERY table={} durationMs={} thresholdMs={}",
+                        TABLE, durationMs, thresholdMs);
+            }
+        }
     }
 
     /**

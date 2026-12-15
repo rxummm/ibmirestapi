@@ -10,20 +10,27 @@ import {
   CircleCheckFilled,
   Close,
   Cpu,
+  DataAnalysis,
   Document,
   DocumentChecked,
   Expand,
   Fold,
+  Folder,
   FullScreen,
+  Guide,
   HomeFilled,
+  InfoFilled,
   Key,
   Lock,
   MagicStick,
   Menu,
   Monitor,
   Moon,
+  QuestionFilled,
+  Search,
   Sunny,
   SwitchButton,
+  Tickets,
   User,
   UserFilled,
 } from '@element-plus/icons-vue'
@@ -31,10 +38,15 @@ import { useAuthStore } from '../stores/auth'
 import { useTagsStore } from '../stores/tags'
 import TokenCountdown from '../components/TokenCountdown.vue'
 import TagsView from '../components/TagsView.vue'
+import TimeText from '../components/TimeText.vue'
+import CommandPalette from '../components/CommandPalette.vue'
 import { useTheme } from '../composables/useTheme'
+import { disablePreferenceSync, enablePreferenceSync } from '../composables/usePreferences'
+import { disableMfa, enrollMfa, verifyMfa } from '../api/user'
 import { setLocale } from '../i18n'
-import { STORAGE_KEYS } from '../constants/storageKeys'
+import { STORAGE_KEYS, mfaHintKey } from '../constants/storageKeys'
 import { MENU_ICONS } from '../constants/menuIcons'
+import { decodeJwtPayload } from '../utils/jwt'
 import { readString, writeString } from '../utils/storage'
 
 const auth = useAuthStore()
@@ -68,6 +80,16 @@ function goHome() {
 /* ---------------- 顶栏操作 ---------------- */
 const isFullscreen = ref(false)
 
+/* ---------------- 命令面板（Ctrl+K / Cmd+K） ---------------- */
+const paletteVisible = ref(false)
+
+function handleGlobalKeydown(event) {
+  if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+    event.preventDefault()
+    paletteVisible.value = true
+  }
+}
+
 function toggleFullscreen() {
   if (!document.fullscreenElement) {
     document.documentElement.requestFullscreen?.()
@@ -92,8 +114,180 @@ function toggleLocale() {
 /* ---------------- 当前管理员 ---------------- */
 const userInitial = computed(() => auth.username?.charAt(0).toUpperCase() || '?')
 
+/* ---------------- 个人资料弹窗 ---------------- */
+const profileVisible = ref(false)
+const profileLoading = ref(false)
+const profileError = ref('')
+// /admin/auth/me 不返回 permissions，这里同时解码 JWT 作为补充。
+const profileClaims = ref(null)
+
+const profilePermissions = computed(() => {
+  const fromClaims = Array.isArray(profileClaims.value?.permissions)
+    ? profileClaims.value.permissions
+    : []
+  if (fromClaims.length) return fromClaims
+  const scope = auth.admin?.scope || profileClaims.value?.scope || ''
+  return String(scope).split(' ').filter(Boolean)
+})
+
+// 我的菜单：取当前路由表里已注册的导航项（排除错误页和重复路径）。
+const profileMenus = computed(() => {
+  const seen = new Set()
+  return router
+    .getRoutes()
+    .filter((item) => {
+      if (!item.path.startsWith('/admin') || !item.meta?.titleKey || item.meta?.hideTags) return false
+      if (seen.has(item.path)) return false
+      seen.add(item.path)
+      return true
+    })
+    .map((item) => ({
+      path: item.path,
+      titleKey: item.meta.titleKey,
+      icon: MENU_ICONS[item.meta.icon] || null,
+    }))
+    .sort((a, b) => a.path.localeCompare(b.path))
+})
+
+async function loadProfile() {
+  profileLoading.value = true
+  profileError.value = ''
+  try {
+    await auth.loadMe()
+    mfaEnabled.value = mfaFlagOf(auth.admin)
+  } catch {
+    profileError.value = t('profile.loadFailed')
+  } finally {
+    profileLoading.value = false
+  }
+}
+
+/* ---------------- 两步验证（MFA） ---------------- */
+const MFA_CODE_PATTERN = /^\d{6}$/
+const mfaEnabled = ref(false)
+const mfaSecret = ref('')
+const mfaOtpAuthUrl = ref('')
+const mfaCode = ref('')
+const mfaLoading = ref(false)
+const mfaError = ref('')
+
+/** /me 可能用不同字段名暴露 MFA 状态，这里逐个兼容；都没有时用本地提示。 */
+function mfaFlagOf(admin) {
+  if (!admin) return false
+  if (typeof admin.mfaEnabled === 'boolean') return admin.mfaEnabled
+  if (typeof admin.twoFactorEnabled === 'boolean') return admin.twoFactorEnabled
+  if (typeof admin.mfa === 'boolean') return admin.mfa
+  if (admin.mfa && typeof admin.mfa.enabled === 'boolean') return admin.mfa.enabled
+  return readString(mfaHintKey(admin.username)) === '1'
+}
+
+function resetMfaState() {
+  mfaEnabled.value = mfaFlagOf(auth.admin)
+  mfaSecret.value = ''
+  mfaOtpAuthUrl.value = ''
+  mfaCode.value = ''
+  mfaError.value = ''
+}
+
+function mfaMessage(error, fallbackKey) {
+  return error?.response?.data?.message || t(fallbackKey)
+}
+
+function validMfaCode() {
+  if (MFA_CODE_PATTERN.test(String(mfaCode.value || '').trim())) return true
+  mfaError.value = t('profile.mfa.codeInvalid')
+  return false
+}
+
+async function handleMfaEnroll() {
+  try {
+    await ElMessageBox.confirm(t('profile.mfa.enrollConfirm'), t('profile.mfa.enable'), {
+      confirmButtonText: t('common.confirm'),
+      cancelButtonText: t('common.cancel'),
+      type: 'warning',
+    })
+  } catch {
+    return
+  }
+
+  mfaError.value = ''
+  mfaLoading.value = true
+  try {
+    const result = await enrollMfa()
+    mfaSecret.value = result?.secret || result?.secretBase32 || result?.base32Secret || ''
+    mfaOtpAuthUrl.value =
+      result?.otpauthUrl ||
+      result?.otpauthUri ||
+      result?.otpauth ||
+      result?.provisioningUri ||
+      result?.qrUrl ||
+      result?.url ||
+      ''
+    mfaCode.value = ''
+    if (!mfaSecret.value && !mfaOtpAuthUrl.value) {
+      mfaError.value = t('profile.mfa.enrollFailed')
+    }
+  } catch (error) {
+    mfaError.value = mfaMessage(error, 'profile.mfa.enrollFailed')
+  } finally {
+    mfaLoading.value = false
+  }
+}
+
+async function handleMfaVerify() {
+  if (!validMfaCode()) return
+  mfaError.value = ''
+  mfaLoading.value = true
+  try {
+    await verifyMfa(String(mfaCode.value).trim())
+    mfaEnabled.value = true
+    writeString(mfaHintKey(auth.username), '1')
+    mfaSecret.value = ''
+    mfaOtpAuthUrl.value = ''
+    mfaCode.value = ''
+    ElMessage.success(t('profile.mfa.verifySuccess'))
+  } catch (error) {
+    mfaError.value = mfaMessage(error, 'profile.mfa.verifyFailed')
+  } finally {
+    mfaLoading.value = false
+  }
+}
+
+async function handleMfaDisable() {
+  if (!validMfaCode()) return
+  mfaError.value = ''
+  mfaLoading.value = true
+  try {
+    await disableMfa(String(mfaCode.value).trim())
+    mfaEnabled.value = false
+    writeString(mfaHintKey(auth.username), '0')
+    mfaCode.value = ''
+    ElMessage.success(t('profile.mfa.disableSuccess'))
+  } catch (error) {
+    mfaError.value = mfaMessage(error, 'profile.mfa.disableFailed')
+  } finally {
+    mfaLoading.value = false
+  }
+}
+
+function cancelMfaEnroll() {
+  mfaSecret.value = ''
+  mfaOtpAuthUrl.value = ''
+  mfaCode.value = ''
+  mfaError.value = ''
+}
+
+function openProfile() {
+  profileVisible.value = true
+  profileClaims.value = decodeJwtPayload(auth.token)
+  resetMfaState()
+  loadProfile()
+}
+
 function handleUserCommand(command) {
-  if (command === 'logout') {
+  if (command === 'profile') {
+    openProfile()
+  } else if (command === 'logout') {
     handleLogout()
   }
 }
@@ -122,6 +316,7 @@ async function handleLogout() {
     return
   }
   auth.clear()
+  disablePreferenceSync()
   // 退出时清空标签页，避免下一个登录用户看到上一个用户的标签
   tagsStore.clear()
   router.replace({ name: 'login' })
@@ -129,9 +324,13 @@ async function handleLogout() {
 
 onMounted(() => {
   document.addEventListener('fullscreenchange', syncFullscreen)
+  document.addEventListener('keydown', handleGlobalKeydown)
+  // 登录后恢复用户偏好（主题 / 语言 / 表格密度），失败时保留 localStorage 中的值。
+  enablePreferenceSync()
 })
 onBeforeUnmount(() => {
   document.removeEventListener('fullscreenchange', syncFullscreen)
+  document.removeEventListener('keydown', handleGlobalKeydown)
   if (welcomeTimer) clearTimeout(welcomeTimer)
 })
 </script>
@@ -153,6 +352,10 @@ onBeforeUnmount(() => {
           unique-opened
           @select="handleMenuSelect"
         >
+          <el-menu-item index="/admin/dashboard">
+            <el-icon><DataAnalysis /></el-icon>
+            <template #title>{{ t('menu.dashboard') }}</template>
+          </el-menu-item>
           <el-menu-item index="/admin/servers">
             <el-icon><Monitor /></el-icon>
             <template #title>{{ t('menu.servers') }}</template>
@@ -165,6 +368,24 @@ onBeforeUnmount(() => {
             <el-icon><MagicStick /></el-icon>
             <template #title>{{ t('menu.tokenTool') }}</template>
           </el-menu-item>
+          <el-sub-menu index="tools">
+            <template #title>
+              <el-icon><Folder /></el-icon>
+              <span>{{ t('menu.toolsGroup') }}</span>
+            </template>
+            <el-menu-item index="/admin/tools/data">
+              <el-icon><Search /></el-icon>
+              <template #title>{{ t('menu.data') }}</template>
+            </el-menu-item>
+            <el-menu-item index="/admin/tools/query">
+              <el-icon><Search /></el-icon>
+              <template #title>{{ t('menu.query') }}</template>
+            </el-menu-item>
+            <el-menu-item index="/admin/tools/modules">
+              <el-icon><Tickets /></el-icon>
+              <template #title>{{ t('menu.moduleTest') }}</template>
+            </el-menu-item>
+          </el-sub-menu>
           <el-menu-item index="/admin/system">
             <el-icon><Cpu /></el-icon>
             <template #title>{{ t('menu.system') }}</template>
@@ -192,6 +413,18 @@ onBeforeUnmount(() => {
           <el-menu-item index="/admin/password-reset">
             <el-icon><Key /></el-icon>
             <template #title>{{ t('menu.passwordReset') }}</template>
+          </el-menu-item>
+          <el-menu-item index="/admin/routes">
+            <el-icon><Guide /></el-icon>
+            <template #title>{{ t('menu.routes') }}</template>
+          </el-menu-item>
+          <el-menu-item index="/admin/help">
+            <el-icon><QuestionFilled /></el-icon>
+            <template #title>{{ t('menu.help') }}</template>
+          </el-menu-item>
+          <el-menu-item index="/admin/about">
+            <el-icon><InfoFilled /></el-icon>
+            <template #title>{{ t('menu.about') }}</template>
           </el-menu-item>
         </el-menu>
       </el-scrollbar>
@@ -228,6 +461,17 @@ onBeforeUnmount(() => {
               </span>
             </el-breadcrumb-item>
           </el-breadcrumb>
+
+          <button
+            type="button"
+            class="header-search"
+            :aria-label="t('commandPalette.open')"
+            @click="paletteVisible = true"
+          >
+            <el-icon :size="14"><Search /></el-icon>
+            <span class="header-search__text">{{ t('commandPalette.open') }}</span>
+            <kbd class="header-search__kbd">Ctrl K</kbd>
+          </button>
         </div>
 
         <div class="header-right">
@@ -309,6 +553,8 @@ onBeforeUnmount(() => {
             </span>
           </el-tooltip>
 
+          <TokenCountdown />
+
           <el-dropdown trigger="click" @command="handleUserCommand">
             <span class="user-dropdown">
               <el-avatar :size="26" class="user-avatar">{{ userInitial }}</el-avatar>
@@ -326,8 +572,10 @@ onBeforeUnmount(() => {
                     <div class="user-meta-sub">
                       {{ t('header.managedServers') }}: {{ auth.servers.join(', ') || '-' }}
                     </div>
-                    <TokenCountdown />
                   </div>
+                </el-dropdown-item>
+                <el-dropdown-item command="profile">
+                  <el-icon><User /></el-icon>{{ t('header.profile') }}
                 </el-dropdown-item>
                 <el-dropdown-item divided command="logout">
                   <el-icon><SwitchButton /></el-icon>{{ t('header.logout') }}
@@ -371,6 +619,169 @@ onBeforeUnmount(() => {
         </button>
       </div>
     </Transition>
+
+    <el-dialog v-model="profileVisible" :title="t('profile.title')" width="560px">
+      <div v-loading="profileLoading" class="profile-body">
+        <el-alert
+          v-if="profileError"
+          :title="profileError"
+          type="error"
+          show-icon
+          :closable="false"
+          class="mb16"
+        />
+
+        <el-descriptions :column="1" border size="small">
+          <el-descriptions-item :label="t('profile.username')">
+            {{ auth.username || '-' }}
+          </el-descriptions-item>
+          <el-descriptions-item :label="t('profile.loginServer')">
+            <span class="mono">{{ auth.admin?.serverId || '-' }}</span>
+          </el-descriptions-item>
+          <el-descriptions-item :label="t('profile.managedServers')">
+            <div class="profile-tags">
+              <el-tag
+                v-for="server in auth.servers"
+                :key="server"
+                size="small"
+                effect="plain"
+              >
+                {{ server }}
+              </el-tag>
+              <span v-if="!auth.servers.length">-</span>
+            </div>
+          </el-descriptions-item>
+          <el-descriptions-item :label="t('profile.permissions')">
+            <div class="profile-tags">
+              <el-tag
+                v-for="permission in profilePermissions"
+                :key="permission"
+                size="small"
+                type="success"
+                effect="plain"
+              >
+                {{ permission === '*' ? t('profile.allPermissions') : permission }}
+              </el-tag>
+              <span v-if="!profilePermissions.length">-</span>
+            </div>
+          </el-descriptions-item>
+          <el-descriptions-item :label="t('profile.tokenExpiresAt')">
+            <TimeText v-if="auth.expiresAt" :value="auth.expiresAt" />
+            <span v-else>-</span>
+          </el-descriptions-item>
+        </el-descriptions>
+
+        <div class="profile-section-title">{{ t('profile.myMenus') }}</div>
+        <ul class="profile-menu-list">
+          <li v-for="item in profileMenus" :key="item.path">
+            <el-icon v-if="item.icon" class="profile-menu-icon">
+              <component :is="item.icon" />
+            </el-icon>
+            <span class="profile-menu-title">{{ t(item.titleKey) }}</span>
+            <span class="profile-menu-path">{{ item.path }}</span>
+          </li>
+        </ul>
+
+        <div class="profile-section-title">{{ t('profile.mfa.title') }}</div>
+        <div class="mfa-panel">
+          <div class="mfa-status">
+            <span>{{ t('profile.mfa.status') }}</span>
+            <el-tag :type="mfaEnabled ? 'success' : 'info'" size="small" effect="plain">
+              {{ mfaEnabled ? t('profile.mfa.enabled') : t('profile.mfa.disabled') }}
+            </el-tag>
+          </div>
+          <p class="mfa-hint">
+            {{ mfaEnabled ? t('profile.mfa.enabledHint') : t('profile.mfa.disabledHint') }}
+          </p>
+
+          <el-alert
+            v-if="mfaError"
+            :title="mfaError"
+            type="error"
+            show-icon
+            :closable="false"
+            class="mb16"
+          />
+
+          <template v-if="!mfaEnabled && !mfaSecret && !mfaOtpAuthUrl">
+            <el-button
+              type="primary"
+              plain
+              :loading="mfaLoading"
+              :disabled="mfaLoading"
+              @click="handleMfaEnroll"
+            >
+              {{ t('profile.mfa.enable') }}
+            </el-button>
+          </template>
+
+          <template v-else-if="!mfaEnabled">
+            <div class="mfa-field">
+              <span class="mfa-field__label">{{ t('profile.mfa.secret') }}</span>
+              <span class="mfa-field__value mono">{{ mfaSecret || '-' }}</span>
+            </div>
+            <div class="mfa-field">
+              <span class="mfa-field__label">{{ t('profile.mfa.otpauthUrl') }}</span>
+              <span class="mfa-field__value mfa-field__value--wrap mono">
+                {{ mfaOtpAuthUrl || '-' }}
+              </span>
+            </div>
+            <p class="mfa-hint">{{ t('profile.mfa.scanHint') }}</p>
+            <div class="mfa-code-row">
+              <el-input
+                v-model="mfaCode"
+                class="mfa-code-input"
+                maxlength="6"
+                autocomplete="one-time-code"
+                :placeholder="t('profile.mfa.codePlaceholder')"
+                :disabled="mfaLoading"
+                @keyup.enter="handleMfaVerify"
+              />
+              <el-button
+                type="primary"
+                :loading="mfaLoading"
+                :disabled="mfaLoading"
+                @click="handleMfaVerify"
+              >
+                {{ t('profile.mfa.verify') }}
+              </el-button>
+              <el-button :disabled="mfaLoading" @click="cancelMfaEnroll">
+                {{ t('common.cancel') }}
+              </el-button>
+            </div>
+          </template>
+
+          <template v-else>
+            <div class="mfa-code-row">
+              <el-input
+                v-model="mfaCode"
+                class="mfa-code-input"
+                maxlength="6"
+                autocomplete="one-time-code"
+                :placeholder="t('profile.mfa.codePlaceholder')"
+                :disabled="mfaLoading"
+                @keyup.enter="handleMfaDisable"
+              />
+              <el-button
+                type="danger"
+                plain
+                :loading="mfaLoading"
+                :disabled="mfaLoading"
+                @click="handleMfaDisable"
+              >
+                {{ t('profile.mfa.disable') }}
+              </el-button>
+            </div>
+          </template>
+        </div>
+      </div>
+
+      <template #footer>
+        <el-button @click="profileVisible = false">{{ t('common.close') }}</el-button>
+      </template>
+    </el-dialog>
+
+    <CommandPalette v-model="paletteVisible" :servers="auth.servers" />
   </el-container>
 </template>
 
@@ -390,6 +801,44 @@ onBeforeUnmount(() => {
   gap: 2px;
   padding: 0 8px;
   font-size: var(--app-font-sm);
+}
+
+.header-search {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 8px;
+  border: 1px solid var(--app-border);
+  border-radius: var(--app-radius-md);
+  background: var(--app-hover-bg);
+  color: var(--app-text-muted);
+  font: inherit;
+  font-size: var(--app-font-xs);
+  cursor: pointer;
+  transition: border-color 0.15s, color 0.15s, background 0.15s;
+}
+
+.header-search:hover {
+  border-color: var(--app-primary);
+  background: var(--app-card-bg);
+  color: var(--app-primary);
+}
+
+.header-search__text {
+  white-space: nowrap;
+}
+
+.header-search__kbd {
+  padding: 0 4px;
+  border: 1px solid var(--app-border);
+  border-radius: var(--app-radius-sm);
+  background: var(--app-card-bg);
+  color: var(--app-text-muted);
+  font-family: inherit;
+  font-size: 11px;
+  line-height: 16px;
 }
 
 .theme-color-dot {
@@ -530,6 +979,120 @@ onBeforeUnmount(() => {
   cursor: pointer;
 }
 
+.profile-body {
+  min-height: 120px;
+}
+
+.profile-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.profile-section-title {
+  margin: 20px 0 8px;
+  color: var(--app-text);
+  font-size: var(--app-font-md);
+  font-weight: 600;
+}
+
+.profile-menu-list {
+  max-height: 220px;
+  margin: 0;
+  padding: 0;
+  overflow: auto;
+  list-style: none;
+  border: 1px solid var(--app-border);
+  border-radius: var(--app-radius-md);
+}
+
+.profile-menu-list li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 12px;
+  border-bottom: 1px solid var(--app-border-light);
+  font-size: var(--app-font-sm);
+}
+
+.profile-menu-list li:last-child {
+  border-bottom: 0;
+}
+
+.profile-menu-icon {
+  color: var(--app-primary);
+}
+
+.profile-menu-title {
+  color: var(--app-text);
+}
+
+.profile-menu-path {
+  margin-left: auto;
+  color: var(--app-text-muted);
+  font-family: 'Cascadia Code', Consolas, monospace;
+  font-size: var(--app-font-xs);
+}
+
+.mono {
+  font-family: 'Cascadia Code', Consolas, monospace;
+}
+
+.mfa-panel {
+  padding: 12px;
+  border: 1px solid var(--app-border);
+  border-radius: var(--app-radius-md);
+  background: var(--app-card-bg);
+}
+
+.mfa-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--app-text);
+  font-size: var(--app-font-sm);
+}
+
+.mfa-hint {
+  margin: 6px 0 10px;
+  color: var(--app-text-muted);
+  font-size: var(--app-font-xs);
+  line-height: 1.5;
+}
+
+.mfa-field {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 6px;
+  font-size: var(--app-font-xs);
+}
+
+.mfa-field__label {
+  flex: 0 0 90px;
+  color: var(--app-text-muted);
+}
+
+.mfa-field__value {
+  min-width: 0;
+  color: var(--app-text);
+  overflow-wrap: anywhere;
+}
+
+.mfa-field__value--wrap {
+  word-break: break-all;
+}
+
+.mfa-code-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.mfa-code-input {
+  width: 140px;
+}
+
 .slide-right-enter-active,
 .slide-right-leave-active {
   transition: all 0.3s ease;
@@ -543,6 +1106,13 @@ onBeforeUnmount(() => {
 
 @media (max-width: 1439px) {
   .header-user-name {
+    display: none;
+  }
+}
+
+@media (max-width: 1200px) {
+  .header-search__text,
+  .header-search__kbd {
     display: none;
   }
 }

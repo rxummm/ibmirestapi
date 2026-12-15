@@ -1,12 +1,19 @@
 package com.example.ibmirestapi.config;
 
-import com.nimbusds.jose.jwk.JWK;
-import com.nimbusds.jose.jwk.JWKSet;
-import com.nimbusds.jose.jwk.RSAKey;
-import com.nimbusds.jose.jwk.source.ImmutableJWKSet;
+import com.example.ibmirestapi.control.AccessEpochService;
+import com.example.ibmirestapi.security.JwtCodecs;
+import com.example.ibmirestapi.security.JwtKeyRing;
+import com.example.ibmirestapi.security.JwtKeyStore;
+import com.example.ibmirestapi.security.TokenRevocationService;
+import com.example.ibmirestapi.web.IdempotencyFilter;
+import com.example.ibmirestapi.web.PermissionEpochFilter;
+import com.example.ibmirestapi.web.RateLimitFilter;
+import com.example.ibmirestapi.web.TokenTypeFilter;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
@@ -14,32 +21,28 @@ import org.springframework.security.config.annotation.web.configuration.EnableWe
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
-import org.springframework.security.oauth2.core.DelegatingOAuth2TokenValidator;
-import org.springframework.security.oauth2.core.OAuth2Error;
-import org.springframework.security.oauth2.core.OAuth2TokenValidator;
-import org.springframework.security.oauth2.core.OAuth2TokenValidatorResult;
-import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.jwt.JwtEncoder;
-import org.springframework.security.oauth2.jwt.JwtValidators;
-import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
-import org.springframework.security.oauth2.jwt.NimbusJwtEncoder;
+import org.springframework.security.oauth2.server.resource.web.BearerTokenAuthenticationFilter;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.util.StringUtils;
 import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 
-import java.util.List;
-
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.Paths;
 import java.security.KeyFactory;
 import java.security.KeyPair;
-import java.security.KeyPairGenerator;
 import java.security.PrivateKey;
 import java.security.PublicKey;
-import java.security.interfaces.RSAPublicKey;
 import java.security.spec.PKCS8EncodedKeySpec;
 import java.security.spec.X509EncodedKeySpec;
 import java.util.Base64;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
 
 @Configuration
 @EnableWebSecurity
@@ -54,19 +57,69 @@ public class SecurityConfig {
         return new BCryptPasswordEncoder();
     }
 
+    /**
+     * Builds the key ring from explicit PEM keys, the legacy single key pair or
+     * the persisted key store. Every configured kid stays valid for
+     * verification; only the active kid signs new tokens.
+     */
     @Bean
-    public KeyPair jwtKeyPair() throws Exception {
+    public JwtKeyRing jwtKeyRing() throws Exception {
         SecurityProperties.Jwt jwt = securityProperties.getJwt();
-        if (jwt.getRsaPrivateKey() != null && !jwt.getRsaPrivateKey().isBlank()
-                && jwt.getRsaPublicKey() != null && !jwt.getRsaPublicKey().isBlank()) {
-            KeyFactory factory = KeyFactory.getInstance("RSA");
-            PrivateKey privateKey = factory.generatePrivate(new PKCS8EncodedKeySpec(decodePem(jwt.getRsaPrivateKey())));
-            PublicKey publicKey = factory.generatePublic(new X509EncodedKeySpec(decodePem(jwt.getRsaPublicKey())));
-            return new KeyPair(publicKey, privateKey);
+        Map<String, KeyPair> keys = new LinkedHashMap<>();
+
+        if (jwt.getKeys() != null) {
+            jwt.getKeys().forEach((kid, def) -> {
+                if (def != null
+                        && StringUtils.hasText(def.getPrivateKey())
+                        && StringUtils.hasText(def.getPublicKey())) {
+                    keys.put(kid, keyPair(def.getPrivateKey(), def.getPublicKey()));
+                }
+            });
         }
-        KeyPairGenerator generator = KeyPairGenerator.getInstance("RSA");
-        generator.initialize(2048);
-        return generator.generateKeyPair();
+        if (keys.isEmpty()
+                && StringUtils.hasText(jwt.getRsaPrivateKey())
+                && StringUtils.hasText(jwt.getRsaPublicKey())) {
+            keys.put(JwtKeyRing.DEFAULT_KID, keyPair(jwt.getRsaPrivateKey(), jwt.getRsaPublicKey()));
+        }
+
+        JwtKeyStore store = new JwtKeyStore();
+        if (keys.isEmpty() && StringUtils.hasText(jwt.getKeyStore())) {
+            String location = jwt.getKeyStore().trim();
+            Path path = Paths.get(location);
+            Map<String, KeyPair> stored = Files.exists(path) ? store.readAll(path) : new LinkedHashMap<>();
+            String kid = StringUtils.hasText(jwt.getActiveKid())
+                    ? jwt.getActiveKid()
+                    : stored.isEmpty() ? JwtKeyRing.DEFAULT_KID : stored.keySet().iterator().next();
+            if (!stored.containsKey(kid)) {
+                store.loadOrCreate(location, kid);
+                stored = store.readAll(path);
+            }
+            keys.putAll(stored);
+        }
+        if (keys.isEmpty()) {
+            String kid = StringUtils.hasText(jwt.getActiveKid())
+                    ? jwt.getActiveKid() : JwtKeyRing.DEFAULT_KID;
+            keys.put(kid, store.generate());
+        }
+
+        String activeKid = StringUtils.hasText(jwt.getActiveKid())
+                ? jwt.getActiveKid() : keys.keySet().iterator().next();
+        if (!keys.containsKey(activeKid)) {
+            throw new IllegalStateException(
+                    "app.security.jwt.active-kid=" + activeKid + " has no configured key");
+        }
+        return new JwtKeyRing(activeKid, keys);
+    }
+
+    private KeyPair keyPair(String privatePem, String publicPem) {
+        try {
+            KeyFactory factory = KeyFactory.getInstance("RSA");
+            PrivateKey privateKey = factory.generatePrivate(new PKCS8EncodedKeySpec(decodePem(privatePem)));
+            PublicKey publicKey = factory.generatePublic(new X509EncodedKeySpec(decodePem(publicPem)));
+            return new KeyPair(publicKey, privateKey);
+        } catch (Exception ex) {
+            throw new IllegalStateException("Invalid JWT RSA key pair", ex);
+        }
     }
 
     private byte[] decodePem(String pem) {
@@ -78,32 +131,22 @@ public class SecurityConfig {
     }
 
     @Bean
-    public JwtDecoder jwtDecoder(KeyPair keyPair) {
-        NimbusJwtDecoder decoder = NimbusJwtDecoder.withPublicKey((RSAPublicKey) keyPair.getPublic()).build();
-        OAuth2TokenValidator<Jwt> withIssuer =
-                JwtValidators.createDefaultWithIssuer(securityProperties.getJwt().getIssuer());
-        OAuth2TokenValidator<Jwt> audience = jwt -> {
-            List<String> audiences = jwt.getAudience();
-            if (audiences == null || !audiences.contains(securityProperties.getJwt().getAudience())) {
-                return OAuth2TokenValidatorResult.failure(
-                        new OAuth2Error("invalid_token", "Required audience is missing", null));
-            }
-            return OAuth2TokenValidatorResult.success();
-        };
-        decoder.setJwtValidator(new DelegatingOAuth2TokenValidator<>(withIssuer, audience));
-        return decoder;
+    public JwtDecoder jwtDecoder(JwtKeyRing keyRing, TokenRevocationService revocationService) {
+        SecurityProperties.Jwt jwt = securityProperties.getJwt();
+        return JwtCodecs.decoder(keyRing, jwt.getIssuer(), jwt.getAudience(), revocationService);
     }
 
     @Bean
-    public JwtEncoder jwtEncoder(KeyPair keyPair) {
-        JWK jwk = new RSAKey.Builder((RSAPublicKey) keyPair.getPublic())
-                .privateKey(keyPair.getPrivate())
-                .build();
-        return new NimbusJwtEncoder(new ImmutableJWKSet<>(new JWKSet(jwk)));
+    public JwtEncoder jwtEncoder(JwtKeyRing keyRing) {
+        return JwtCodecs.encoder(keyRing);
     }
 
     @Bean
-    public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
+    public SecurityFilterChain securityFilterChain(HttpSecurity http,
+                                                   AccessEpochService accessEpochService,
+                                                   RateLimitProperties rateLimitProperties,
+                                                   @Qualifier("controlJdbcTemplate") JdbcTemplate controlJdbcTemplate)
+            throws Exception {
         http
                 .cors().and()
                 .csrf().disable()
@@ -121,10 +164,17 @@ public class SecurityConfig {
                                 .requestMatcher(request -> request.isSecure())))
                 .authorizeHttpRequests(auth -> auth
                         .antMatchers("/api/v1/auth/token", "/api/v1/admin/auth/login",
-                                "/api/v1/admin/auth/servers", "/api/v1/user/auth/login", "/actuator/health",
+                                "/api/v1/admin/auth/servers", "/api/v1/user/auth/login",
+                                "/api/v1/user/auth/refresh-token", "/api/v1/user/auth/logout",
+                                "/actuator/health",
                                 "/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html").permitAll()
                         .anyRequest().authenticated())
-                .oauth2ResourceServer(oauth2 -> oauth2.jwt());
+                .oauth2ResourceServer(oauth2 -> oauth2.jwt())
+                // Run after the bearer token has been authenticated.
+                .addFilterAfter(new TokenTypeFilter(), BearerTokenAuthenticationFilter.class)
+                .addFilterAfter(new PermissionEpochFilter(accessEpochService), TokenTypeFilter.class)
+                .addFilterAfter(new RateLimitFilter(rateLimitProperties), PermissionEpochFilter.class)
+                .addFilterAfter(new IdempotencyFilter(controlJdbcTemplate), RateLimitFilter.class);
         return http.build();
     }
 

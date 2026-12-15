@@ -1,7 +1,8 @@
--- IBM i 控制库表结构（Db2 for i / H2 MODE=DB2）
+-- IBM i 控制库表结构（Db2 for i / H2 MODE=DB2）-- 基线版本 V1。
 -- 目标库：IBM i 上的控制库，例如 IBMIADMIN
 -- 约定：对象名大写；CHAR(1) 表示布尔（Y/N）；时间用 TIMESTAMP。
--- 应用启动时会自动检查并创建缺失的表；也可手工执行本脚本。
+-- 由 ControlSchemaService 按版本执行，已执行的版本记录在 SCHEMA_VERSION。
+-- 注意：AUDIT_LOG 及其索引由 AuditService 在审计库中自动创建，此处不再重复。
 
 -- ============================================================
 -- 1. 服务器注册表
@@ -70,7 +71,6 @@ CREATE TABLE MENU (
   ICON       VARCHAR(40),
   SORT_NO    INT          DEFAULT 0,
   ZONE       VARCHAR(16)  DEFAULT 'WORK',
-  MENU_TYPE  VARCHAR(16)  DEFAULT 'MENU',
   ENABLED    CHAR(1)      DEFAULT 'Y',
   PRIMARY KEY (MENU_KEY)
 );
@@ -100,7 +100,6 @@ CREATE TABLE ACCESS_REQUEST (
   SERVER_ID    VARCHAR(20)  NOT NULL,
   MENU_KEY     VARCHAR(60)  NOT NULL,
   REASON       VARCHAR(500) NOT NULL,
-  REQUEST_TYPE VARCHAR(16)  DEFAULT 'GRANT',
   STATUS       VARCHAR(16)  DEFAULT 'PENDING',
   APPROVER     VARCHAR(10),
   APPROVE_NOTE VARCHAR(500),
@@ -137,11 +136,7 @@ CREATE TABLE NOTIFICATION (
 );
 
 -- ============================================================
--- 4. 审计日志由 AuditService 在审计库中自动创建（此处不再重复）
--- ============================================================
-
--- ============================================================
--- 5. 登录失败限流（多节点共享；应用不可用时回退到内存实现）
+-- 4. 登录失败限流（多节点共享；应用不可用时回退到内存实现）
 -- ============================================================
 CREATE TABLE LOGIN_ATTEMPT (
   ID           VARCHAR(36)  NOT NULL,
@@ -153,7 +148,55 @@ CREATE TABLE LOGIN_ATTEMPT (
 CREATE INDEX IDX_LOGIN_ATTEMPT ON LOGIN_ATTEMPT (SUBJECT, ATTEMPT_TIME);
 
 -- ============================================================
--- 6. 种子示例（按需手工执行）
+-- 4b. 权限纪元（ACCESS_GRANT / MENU 变更后 +1，用于令牌即时失效）
+-- ============================================================
+CREATE TABLE ACCESS_EPOCH (
+  ID    VARCHAR(10) NOT NULL,
+  EPOCH BIGINT,
+  PRIMARY KEY (ID)
+);
+
+-- ============================================================
+-- 4c. 幂等键（24 小时内同一 client + key 只处理一次）
+-- ============================================================
+CREATE TABLE IDEMPOTENCY_KEY (
+  CLIENT_ID   VARCHAR(80)  NOT NULL,
+  KEY_VALUE   VARCHAR(200) NOT NULL,
+  METHOD      VARCHAR(10),
+  PATH        VARCHAR(255),
+  CREATED_AT  TIMESTAMP,
+  STATUS_CODE INT,
+  PRIMARY KEY (CLIENT_ID, KEY_VALUE)
+);
+
+-- ============================================================
+-- 4d. 索引（查询常用列）
+-- ============================================================
+CREATE INDEX IDX_ACCESS_GRANT_SUBJECT ON ACCESS_GRANT (SUBJECT_TYPE, SUBJECT_ID);
+CREATE INDEX IDX_ACCESS_REQUEST_STATUS ON ACCESS_REQUEST (STATUS);
+CREATE INDEX IDX_IDEMPOTENCY_CREATED ON IDEMPOTENCY_KEY (CREATED_AT);
+
+-- ============================================================
+-- 4e. 用户偏好与 TOTP MFA
+-- ============================================================
+CREATE TABLE USER_PREFERENCE (
+  USERNAME   VARCHAR(80)   NOT NULL,
+  PREF_KEY   VARCHAR(80)   NOT NULL,
+  PREF_VALUE VARCHAR(1000),
+  UPDATED_AT TIMESTAMP,
+  PRIMARY KEY (USERNAME, PREF_KEY)
+);
+
+CREATE TABLE USER_MFA (
+  USERNAME   VARCHAR(80) NOT NULL,
+  SECRET     VARCHAR(64) NOT NULL,
+  ENABLED    CHAR(1)     DEFAULT 'N',
+  CREATED_AT TIMESTAMP,
+  PRIMARY KEY (USERNAME)
+);
+
+-- ============================================================
+-- 5. 种子示例（按需手工执行）
 -- ============================================================
 -- 菜单：
 -- INSERT INTO MENU (MENU_KEY, PARENT_KEY, TITLE_KEY, PATH, ICON, SORT_NO, ZONE)
@@ -167,9 +210,3 @@ CREATE INDEX IDX_LOGIN_ATTEMPT ON LOGIN_ATTEMPT (SUBJECT, ATTEMPT_TIME);
 -- VALUES ('g2', 'GROUP', 'GRPUSER', 'core.data', 'VIEW', 'BASELINE', 'ACTIVE');
 -- INSERT INTO ACCESS_GRANT (ID, SUBJECT_TYPE, SUBJECT_ID, MENU_KEY, CAP, SOURCE, STATUS)
 -- VALUES ('g3', 'USER', 'USER1', 'core.data', 'NONE', 'ADMIN', 'ACTIVE');
-
--- ============================================================
--- 7. 增量迁移（对已存在的表执行；新库执行会报“列已存在”，可忽略）
--- ============================================================
-ALTER TABLE ACCESS_REQUEST ADD COLUMN REQUEST_TYPE VARCHAR(16) DEFAULT 'GRANT';
-ALTER TABLE MENU ADD COLUMN MENU_TYPE VARCHAR(16) DEFAULT 'MENU';

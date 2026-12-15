@@ -37,6 +37,9 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class ApproverService {
 
+    public static final String SCOPE_PRIMARY = "PRIMARY";
+    public static final String SCOPE_FALLBACK = "FALLBACK";
+
     private static final Set<String> SCOPE_TYPES = Set.of("ALL", "ZONE", "GROUP");
     private static final String COLUMNS =
             "ID, SCOPE_TYPE, SCOPE_ID, USERNAME, ENABLED, REMARK, CREATED_AT";
@@ -100,6 +103,47 @@ public class ApproverService {
             throw new ApiException(ErrorCode.INVALID_REQUEST, "审批人不存在: " + id);
         }
         log.info("audit approver-delete admin={} approver={}", admin, id);
+    }
+
+    /**
+     * Scope the given administrator decides under for a menu:
+     * PRIMARY when a GROUP scope matches the menu's owning group,
+     * FALLBACK when only ZONE/ALL matches, and null when none applies.
+     */
+    public String scopeFor(String menuKey, String username) {
+        String approver = username == null ? "" : username.trim().toUpperCase();
+        if (approver.isEmpty()) {
+            return null;
+        }
+        List<Map<String, Object>> approvers = controlJdbcTemplate.queryForList(
+                "SELECT SCOPE_TYPE, SCOPE_ID, USERNAME FROM ACCESS_APPROVER WHERE ENABLED = 'Y'");
+        if (approvers.isEmpty()) {
+            return null;
+        }
+
+        String zone = menuZone(menuKey);
+        Set<String> groups = menuOwningGroups(menuKey);
+        boolean primary = false;
+        boolean fallback = false;
+        for (Map<String, Object> row : approvers) {
+            if (!approver.equalsIgnoreCase(text(row.get("USERNAME")))) {
+                continue;
+            }
+            String scopeType = text(row.get("SCOPE_TYPE"));
+            String scopeId = text(row.get("SCOPE_ID"));
+            if ("GROUP".equalsIgnoreCase(scopeType)) {
+                if (groups.stream().anyMatch(group -> group.equalsIgnoreCase(scopeId))) {
+                    primary = true;
+                }
+            } else if ("ALL".equalsIgnoreCase(scopeType)
+                    || ("ZONE".equalsIgnoreCase(scopeType) && zone.equalsIgnoreCase(scopeId))) {
+                fallback = true;
+            }
+        }
+        if (primary) {
+            return SCOPE_PRIMARY;
+        }
+        return fallback ? SCOPE_FALLBACK : null;
     }
 
     /**

@@ -19,4 +19,11 @@ public class ControlProperties {
     private String username = "sa";
     private String password = "";
     private int poolSize = 2;
+
+    /**
+     * Location of the versioned control-schema migrations. Scripts are named
+     * {@code V<number>__<description>.sql} and applied in version order; each
+     * applied version is recorded in {@code SCHEMA_VERSION}.
+     */
+    private String migrationLocation = "classpath:db/control";
 }

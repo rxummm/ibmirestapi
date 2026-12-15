@@ -8,6 +8,7 @@ import {
   deleteAccessApprover,
   fetchAccessApprovers,
 } from '../../api/access'
+import { useFormDraft } from '../../composables/useFormDraft'
 
 defineOptions({ name: 'approvers' })
 
@@ -85,6 +86,13 @@ const form = reactive({
   remark: '',
 })
 
+/* 未提交内容自动存草稿，下次打开新增对话框时恢复。 */
+const draft = useFormDraft({
+  form,
+  scope: 'approvers:create',
+  enabled: () => dialogVisible.value && !submitting.value,
+})
+
 const rules = computed(() => ({
   scopeType: [
     { required: true, message: t('approvers.validation.scopeTypeRequired'), trigger: 'change' },
@@ -133,10 +141,12 @@ function openCreate() {
   form.username = ''
   form.remark = ''
   dialogVisible.value = true
+  draft.restore()
   nextTick(() => formRef.value?.clearValidate())
 }
 
 async function handleSubmit() {
+  if (submitting.value) return
   const valid = await formRef.value?.validate().catch(() => false)
   if (!valid) return
 
@@ -149,6 +159,7 @@ async function handleSubmit() {
       remark: form.remark.trim(),
     })
     ElMessage.success(t('approvers.createSuccess'))
+    draft.clear()
     dialogVisible.value = false
     await loadApprovers()
   } catch {
@@ -345,7 +356,7 @@ onMounted(loadApprovers)
         <el-button :disabled="submitting" @click="dialogVisible = false">
           {{ t('common.cancel') }}
         </el-button>
-        <el-button type="primary" :loading="submitting" @click="handleSubmit">
+        <el-button type="primary" :loading="submitting" :disabled="submitting" @click="handleSubmit">
           {{ t('approvers.submit') }}
         </el-button>
       </template>
