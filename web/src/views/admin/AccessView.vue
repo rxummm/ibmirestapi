@@ -1,8 +1,8 @@
-<script setup>
+<script setup lang="ts">
 import { computed, nextTick, onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { ElMessage, ElMessageBox, type FormInstance } from 'element-plus'
 import {
   DataAnalysis,
   Menu,
@@ -18,37 +18,46 @@ import {
   fetchAccessGrants,
   fetchAccessMenus,
   revokeAccessGrant,
+  type AccessGrantPayload,
+  type AccessMenuNode,
+  type BatchAccessGrantPayload,
 } from '../../api/access'
 import { formatDateTime } from '../../utils/format'
-import { capCode, computeAccessDiff } from '../../utils/accessDiff'
+import {
+  capCode,
+  computeAccessDiff,
+  type AccessDiffRow,
+  type GrantRow,
+} from '../../utils/accessDiff'
 import StatusTag from '../../components/StatusTag.vue'
+import type { StatusTagMap } from '../../types/ui'
 
 defineOptions({ name: 'access' })
 
 const { t, te, locale } = useI18n()
 const router = useRouter()
 
-function goMenus() {
+function goMenus(): void {
   router.push({ name: 'menus' })
 }
 
-function goApprovers() {
+function goApprovers(): void {
   router.push({ name: 'approvers' })
 }
 
-const SUBJECT_TYPES = ['USER', 'GROUP', 'EVERYONE']
-const CAPS = ['USE', 'VIEW', 'NONE']
+const SUBJECT_TYPES: string[] = ['USER', 'GROUP', 'EVERYONE']
+const CAPS: string[] = ['USE', 'VIEW', 'NONE']
 
 /* ---------------- 菜单树 ---------------- */
-const menuTree = ref([])
-const menuLoading = ref(false)
-const menuError = ref('')
+const menuTree = ref<AccessMenuNode[]>([])
+const menuLoading = ref<boolean>(false)
+const menuError = ref<string>('')
 
 /* ---------------- 授权列表 ---------------- */
-const grants = ref([])
-const grantsLoading = ref(false)
-const grantsError = ref('')
-const revokingId = ref(null)
+const grants = ref<GrantRow[]>([])
+const grantsLoading = ref<boolean>(false)
+const grantsError = ref<string>('')
+const revokingId = ref<string | number | null>(null)
 
 /* ---------------- 筛选（前端过滤，接口不接收查询参数） ---------------- */
 const filters = reactive({
@@ -58,10 +67,10 @@ const filters = reactive({
 })
 
 /* ---------------- 新增授权对话框 ---------------- */
-const dialogVisible = ref(false)
-const submitting = ref(false)
-const formRef = ref()
-const menuPopoverVisible = ref(false)
+const dialogVisible = ref<boolean>(false)
+const submitting = ref<boolean>(false)
+const formRef = ref<FormInstance>()
+const menuPopoverVisible = ref<boolean>(false)
 
 const form = reactive({
   subjectType: 'USER',
@@ -69,7 +78,7 @@ const form = reactive({
   menuKey: '',
   cap: 'USE',
   reason: '',
-  expiryAt: null,
+  expiryAt: null as Date | null,
 })
 
 const rules = computed(() => ({
@@ -91,23 +100,23 @@ const rules = computed(() => ({
 }))
 
 /* ---------------- 批量授权对话框 ---------------- */
-const batchVisible = ref(false)
-const batchSubmitting = ref(false)
-const batchFormRef = ref()
+const batchVisible = ref<boolean>(false)
+const batchSubmitting = ref<boolean>(false)
+const batchFormRef = ref<FormInstance>()
 
 const batchForm = reactive({
   subjectType: 'USER',
-  subjectIds: [],
-  menuKeys: [],
+  subjectIds: [] as string[],
+  menuKeys: [] as string[],
   cap: 'USE',
   reason: '',
-  expiryAt: null,
+  expiryAt: null as Date | null,
 })
 
 // 多选数组：至少一项，且忽略仅含空白的输入。
-function arrayRequired(message) {
+function arrayRequired(message: string) {
   return {
-    validator: (_rule, value, callback) => {
+    validator: (_rule: unknown, value: unknown, callback: (error?: Error) => void) => {
       const items = Array.isArray(value) ? value.filter((item) => String(item).trim()) : []
       if (items.length) callback()
       else callback(new Error(message))
@@ -127,68 +136,68 @@ const batchRules = computed(() => ({
 }))
 
 /* ---------------- 翻译辅助 ---------------- */
-function translated(prefix, value) {
+function translated(prefix: string, value: unknown): string {
   if (value === null || value === undefined || value === '') return '-'
   const key = `${prefix}.${value}`
   return te(key) ? t(key) : String(value)
 }
 
-function subjectTypeLabel(value) {
+function subjectTypeLabel(value: unknown): string {
   return translated('access.subjectType', value)
 }
 
-function capLabel(value) {
+function capLabel(value: unknown): string {
   return translated('access.cap', value)
 }
 
 /* ---------------- 临时授权 ---------------- */
 /** days 为 null 表示永久（清空 expiryAt）。 */
-function setExpiry(target, days) {
+function setExpiry(target: { expiryAt: Date | null }, days: number | null): void {
   target.expiryAt = days === null ? null : new Date(Date.now() + days * 24 * 60 * 60 * 1000)
 }
 
 /** 过期时间列的状态：已撤销 > 已过期 > 生效中。 */
-function expiryStatus(row) {
+function expiryStatus(row: GrantRow): string {
   if (String(row.STATUS || '').toUpperCase() === 'REVOKED') return 'REVOKED'
-  const time = row.EXPIRY_AT ? Date.parse(row.EXPIRY_AT) : NaN
+  const time = row.EXPIRY_AT ? Date.parse(String(row.EXPIRY_AT)) : NaN
   if (Number.isFinite(time) && time <= Date.now()) return 'EXPIRED'
   return 'ACTIVE'
 }
 
 /* CAP / STATUS 列统一走 StatusTag，文案与颜色保持与原标签一致 */
-const capStatusMap = {
+const capStatusMap: StatusTagMap = {
   USE: { labelKey: 'access.cap.USE', type: 'success' },
   VIEW: { labelKey: 'access.cap.VIEW', type: 'warning' },
   NONE: { labelKey: 'access.cap.NONE', type: 'info' },
 }
 
-const grantStatusMap = {
+const grantStatusMap: StatusTagMap = {
   ACTIVE: { labelKey: 'access.status.ACTIVE', type: 'success' },
   REVOKED: { labelKey: 'access.status.REVOKED', type: 'info' },
   EXPIRED: { labelKey: 'access.status.EXPIRED', type: 'warning' },
 }
 
-function menuTitle(node) {
+function menuTitle(node: AccessMenuNode | null | undefined): string {
   if (node?.titleKey && te(node.titleKey)) return t(node.titleKey)
   return node?.menuKey || ''
 }
 
 /* ---------------- 标签样式（全部走 Element Plus 语义色） ---------------- */
-function levelType(level) {
+function levelType(level: unknown) {
   const code = Number(level)
   if (code >= 2) return 'success'
   if (code === 1) return 'warning'
   return 'info'
 }
 
-function levelLabel(level) {
+function levelLabel(level: unknown): string {
   const code = Number(level)
   if (code >= 2) return t('access.level.available')
   if (code === 1) return t('access.level.requiresGrant')
   return t('access.level.hidden')
 }
 
-function subjectTypeTag(type) {
+function subjectTypeTag(type: unknown) {
   switch (String(type || '').toUpperCase()) {
     case 'USER':
       return 'primary'
@@ -202,7 +211,10 @@ function subjectTypeTag(type) {
 }
 
 /* ---------------- 菜单树展开 / 查找 ---------------- */
-function flattenMenus(nodes, out = []) {
+function flattenMenus(
+  nodes: AccessMenuNode[] | undefined,
+  out: AccessMenuNode[] = [],
+): AccessMenuNode[] {
   for (const node of nodes || []) {
     if (node?.menuKey) out.push(node)
     if (node?.children?.length) flattenMenus(node.children, out)
@@ -210,13 +222,13 @@ function flattenMenus(nodes, out = []) {
   return out
 }
 
-const menuOptions = computed(() => flattenMenus(menuTree.value))
-const menuTitles = computed(
+const menuOptions = computed<AccessMenuNode[]>(() => flattenMenus(menuTree.value))
+const menuTitles = computed<Map<string, string>>(
   () => new Map(menuOptions.value.map((node) => [node.menuKey, menuTitle(node)])),
 )
 
 /* ---------------- 数据加载 ---------------- */
-async function loadMenus() {
+async function loadMenus(): Promise<void> {
   menuLoading.value = true
   menuError.value = ''
   try {
@@ -229,7 +241,7 @@ async function loadMenus() {
   }
 }
 
-async function loadGrants() {
+async function loadGrants(): Promise<void> {
   grantsLoading.value = true
   grantsError.value = ''
   try {
@@ -242,13 +254,13 @@ async function loadGrants() {
   }
 }
 
-function refreshAll() {
+function refreshAll(): void {
   loadMenus()
   loadGrants()
 }
 
 /* ---------------- 筛选 ---------------- */
-const filteredGrants = computed(() => {
+const filteredGrants = computed<GrantRow[]>(() => {
   const type = filters.subjectType
   const subject = filters.subjectId.trim().toLowerCase()
   const menu = filters.menuKey.trim()
@@ -265,23 +277,25 @@ const filteredGrants = computed(() => {
   })
 })
 
-function handleMenuClick(data) {
-  filters.menuKey = data?.menuKey || ''
+function handleMenuClick(data: Record<string, unknown> | null | undefined): void {
+  const key = data?.menuKey
+  filters.menuKey = typeof key === 'string' ? key : ''
 }
 
-function resetFilters() {
+function resetFilters(): void {
   filters.subjectType = ''
   filters.subjectId = ''
   filters.menuKey = ''
 }
 
 /* ---------------- 新增授权 ---------------- */
-function handleDialogMenuClick(data) {
-  form.menuKey = data?.menuKey || ''
+function handleDialogMenuClick(data: Record<string, unknown> | null | undefined): void {
+  const key = data?.menuKey
+  form.menuKey = typeof key === 'string' ? key : ''
   menuPopoverVisible.value = false
 }
 
-function openCreate() {
+function openCreate(): void {
   form.subjectType = 'USER'
   form.subjectId = ''
   form.menuKey = filters.menuKey !== '*' ? filters.menuKey : ''
@@ -292,13 +306,13 @@ function openCreate() {
   nextTick(() => formRef.value?.clearValidate())
 }
 
-async function handleCreate() {
+async function handleCreate(): Promise<void> {
   const valid = await formRef.value?.validate().catch(() => false)
   if (!valid) return
 
   submitting.value = true
   try {
-    const payload = {
+    const payload: AccessGrantPayload = {
       subjectType: form.subjectType,
       subjectId: form.subjectId.trim(),
       menuKey: form.menuKey.trim(),
@@ -321,7 +335,7 @@ async function handleCreate() {
 }
 
 /* ---------------- 批量授权 ---------------- */
-function openBatch() {
+function openBatch(): void {
   batchForm.subjectType = filters.subjectType || 'USER'
   batchForm.subjectIds = []
   batchForm.menuKeys = filters.menuKey ? [filters.menuKey] : []
@@ -332,7 +346,7 @@ function openBatch() {
   nextTick(() => batchFormRef.value?.clearValidate())
 }
 
-async function handleBatchCreate() {
+async function handleBatchCreate(): Promise<void> {
   const valid = await batchFormRef.value?.validate().catch(() => false)
   if (!valid) return
 
@@ -341,7 +355,7 @@ async function handleBatchCreate() {
 
   batchSubmitting.value = true
   try {
-    const payload = {
+    const payload: BatchAccessGrantPayload = {
       subjectType: batchForm.subjectType,
       subjectIds,
       menuKeys,
@@ -368,7 +382,7 @@ async function handleBatchCreate() {
 }
 
 /* ---------------- 撤销授权 ---------------- */
-async function handleRevoke(row) {
+async function handleRevoke(row: GrantRow): Promise<void> {
   const subject = `${row.SUBJECT_TYPE || '-'}:${row.SUBJECT_ID || '-'}`
   try {
     await ElMessageBox.confirm(
@@ -384,9 +398,11 @@ async function handleRevoke(row) {
     return
   }
 
-  revokingId.value = row.ID
+  const grantId = row.ID
+  if (typeof grantId !== 'string' && typeof grantId !== 'number') return
+  revokingId.value = grantId
   try {
-    await revokeAccessGrant(row.ID)
+    await revokeAccessGrant(grantId)
     ElMessage.success(t('access.revokeSuccess'))
     await loadGrants()
   } catch {
@@ -397,34 +413,34 @@ async function handleRevoke(row) {
 }
 
 /* ---------------- 授权差异 ---------------- */
-const DIFF_SUBJECT_TYPES = ['USER', 'GROUP']
-const diffVisible = ref(false)
-const diffSubjectType = ref('USER')
-const diffSubjectId = ref('')
-const diffGroupIds = ref([])
+const DIFF_SUBJECT_TYPES: string[] = ['USER', 'GROUP']
+const diffVisible = ref<boolean>(false)
+const diffSubjectType = ref<string>('USER')
+const diffSubjectId = ref<string>('')
+const diffGroupIds = ref<string[]>([])
 
-const diffSubjectOptions = computed(() => {
+const diffSubjectOptions = computed<string[]>(() => {
   const type = diffSubjectType.value
   return [
     ...new Set(
       grants.value
         .filter((row) => String(row.SUBJECT_TYPE || '').toUpperCase() === type)
-        .map((row) => row.SUBJECT_ID)
+        .map((row) => String(row.SUBJECT_ID ?? ''))
         .filter(Boolean),
     ),
   ].sort()
 })
 
-const diffGroupOptions = computed(() => [
+const diffGroupOptions = computed<string[]>(() => [
   ...new Set(
     grants.value
       .filter((row) => String(row.SUBJECT_TYPE || '').toUpperCase() === 'GROUP')
-      .map((row) => row.SUBJECT_ID)
+      .map((row) => String(row.SUBJECT_ID ?? ''))
       .filter(Boolean),
   ),
 ].sort())
 
-const diffRows = computed(() =>
+const diffRows = computed<AccessDiffRow[]>(() =>
   computeAccessDiff({
     grants: grants.value,
     subjectType: diffSubjectType.value,
@@ -433,19 +449,19 @@ const diffRows = computed(() =>
   }),
 )
 
-function openDiff() {
+function openDiff(): void {
   diffSubjectType.value = filters.subjectType === 'GROUP' ? 'GROUP' : 'USER'
   diffSubjectId.value = filters.subjectId.trim()
   diffGroupIds.value = []
   diffVisible.value = true
 }
 
-function handleDiffSubjectTypeChange() {
+function handleDiffSubjectTypeChange(): void {
   diffSubjectId.value = ''
   diffGroupIds.value = []
 }
 
-function diffCellStyle({ row }) {
+function diffCellStyle({ row }: { row: AccessDiffRow }): Record<string, string> {
   if (row.override) return { background: 'var(--el-color-warning-light-9)' }
   if (row.extra) return { background: 'var(--el-color-success-light-9)' }
   return {}

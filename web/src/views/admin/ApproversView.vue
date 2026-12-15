@@ -1,67 +1,72 @@
-<script setup>
+<script setup lang="ts">
 import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { ElMessage, ElMessageBox, type FormInstance } from 'element-plus'
 import { Plus, Refresh } from '@element-plus/icons-vue'
 import {
   createAccessApprover,
   deleteAccessApprover,
   fetchAccessApprovers,
 } from '../../api/access'
+import type { ApiRow } from '../../types/api'
 import { useFormDraft } from '../../composables/useFormDraft'
 
 defineOptions({ name: 'approvers' })
 
 const { t, te } = useI18n()
 
-const SCOPE_TYPES = ['ALL', 'ZONE', 'GROUP']
+const SCOPE_TYPES: string[] = ['ALL', 'ZONE', 'GROUP']
 
 /* ---------------- 审批人列表 ---------------- */
-const approvers = ref([])
-const loading = ref(false)
-const error = ref('')
+const approvers = ref<ApiRow[]>([])
+const loading = ref<boolean>(false)
+const error = ref<string>('')
 
 /** 兼容 camelCase 与数据库大写列名两种返回结构。 */
-function field(row, ...names) {
+function field(row: unknown, ...names: string[]): unknown {
+  const record = row !== null && typeof row === 'object' ? (row as Record<string, unknown>) : {}
   for (const name of names) {
-    const value = row?.[name]
+    const value = record[name]
     if (value !== undefined && value !== null) return value
   }
   return undefined
 }
 
-function idOf(row) {
-  return field(row, 'id', 'ID')
+function idOf(row: unknown): string | number | undefined {
+  const value = field(row, 'id', 'ID')
+  return typeof value === 'string' || typeof value === 'number' ? value : undefined
 }
 
-function scopeTypeOf(row) {
+function scopeTypeOf(row: unknown): string {
   return String(field(row, 'scopeType', 'SCOPE_TYPE') ?? '').toUpperCase()
 }
 
-function scopeIdOf(row) {
-  return field(row, 'scopeId', 'SCOPE_ID') ?? ''
+function scopeIdOf(row: unknown): string {
+  return String(field(row, 'scopeId', 'SCOPE_ID') ?? '')
 }
 
-function usernameOf(row) {
-  return field(row, 'username', 'USERNAME') ?? ''
+function usernameOf(row: unknown): string {
+  return String(field(row, 'username', 'USERNAME') ?? '')
 }
 
-function remarkOf(row) {
-  return field(row, 'remark', 'REMARK') ?? ''
+function remarkOf(row: unknown): string {
+  return String(field(row, 'remark', 'REMARK') ?? '')
 }
 
-function rowKey(row) {
-  return idOf(row) ?? `${scopeTypeOf(row)}:${scopeIdOf(row)}:${usernameOf(row)}`
+function rowKey(row: unknown): string {
+  const id = idOf(row)
+  if (id !== undefined && id !== '') return String(id)
+  return `${scopeTypeOf(row)}:${scopeIdOf(row)}:${usernameOf(row)}`
 }
 
-function scopeTypeLabel(type) {
+function scopeTypeLabel(type: unknown): string {
   const value = String(type || '').toUpperCase()
   if (!value) return '-'
   const key = `approvers.scopeType.${value}`
   return te(key) ? t(key) : value
 }
 
-function scopeTypeTag(type) {
+function scopeTypeTag(type: unknown): string {
   switch (String(type || '').toUpperCase()) {
     case 'ALL':
       return 'info'
@@ -75,9 +80,9 @@ function scopeTypeTag(type) {
 }
 
 /* ---------------- 新增对话框 ---------------- */
-const dialogVisible = ref(false)
-const submitting = ref(false)
-const formRef = ref()
+const dialogVisible = ref<boolean>(false)
+const submitting = ref<boolean>(false)
+const formRef = ref<FormInstance>()
 
 const form = reactive({
   scopeType: 'ALL',
@@ -99,7 +104,7 @@ const rules = computed(() => ({
   ],
   scopeId: [
     {
-      validator: (_rule, value, callback) => {
+      validator: (_rule: unknown, value: unknown, callback: (error?: Error) => void) => {
         if (form.scopeType === 'ALL') {
           callback()
           return
@@ -126,7 +131,7 @@ const scopeIdPlaceholder = computed(() =>
 
 watch(
   () => form.scopeType,
-  (type) => {
+  (type: string) => {
     if (type === 'ALL') {
       form.scopeId = '*'
     } else if (form.scopeId === '*') {
@@ -135,7 +140,7 @@ watch(
   },
 )
 
-function openCreate() {
+function openCreate(): void {
   form.scopeType = 'ALL'
   form.scopeId = '*'
   form.username = ''
@@ -145,7 +150,7 @@ function openCreate() {
   nextTick(() => formRef.value?.clearValidate())
 }
 
-async function handleSubmit() {
+async function handleSubmit(): Promise<void> {
   if (submitting.value) return
   const valid = await formRef.value?.validate().catch(() => false)
   if (!valid) return
@@ -170,9 +175,9 @@ async function handleSubmit() {
 }
 
 /* ---------------- 删除 ---------------- */
-const deletingId = ref(null)
+const deletingId = ref<string | number | null>(null)
 
-async function handleDelete(row) {
+async function handleDelete(row: ApiRow): Promise<void> {
   const id = idOf(row)
   if (id === undefined || id === null || id === '') return
 
@@ -203,7 +208,7 @@ async function handleDelete(row) {
 }
 
 /* ---------------- 加载 ---------------- */
-async function loadApprovers() {
+async function loadApprovers(): Promise<void> {
   loading.value = true
   error.value = ''
   try {

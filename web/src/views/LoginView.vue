@@ -1,24 +1,29 @@
-<script setup>
+<script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import { ElMessage } from 'element-plus'
+import { ElMessage, type FormInstance } from 'element-plus'
 import { Lock, Monitor, User } from '@element-plus/icons-vue'
 import { useAuthStore } from '../stores/auth'
 import { fetchAuthServers } from '../api/auth'
 import { setLocale } from '../i18n'
 import ServerSelect from '../components/ServerSelect.vue'
 
+interface ServerOption {
+  serverId: string
+  description?: string
+}
+
 const auth = useAuthStore()
 const route = useRoute()
 const router = useRouter()
 const { t, locale } = useI18n()
 
-const formRef = ref()
-const submitting = ref(false)
-const servers = ref([])
-const serversLoading = ref(false)
-const serversError = ref('')
+const formRef = ref<FormInstance>()
+const submitting = ref<boolean>(false)
+const servers = ref<ServerOption[]>([])
+const serversLoading = ref<boolean>(false)
+const serversError = ref<string>('')
 
 const form = reactive({
   serverId: '',
@@ -48,7 +53,11 @@ async function loadServers() {
   serversLoading.value = true
   serversError.value = ''
   try {
-    servers.value = await fetchAuthServers()
+    const list = await fetchAuthServers()
+    servers.value = list.map((item) => ({
+      serverId: item.serverId,
+      description: item.description,
+    }))
     if (servers.value.length === 1) {
       form.serverId = servers.value[0].serverId
     }

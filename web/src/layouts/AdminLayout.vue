@@ -1,5 +1,5 @@
-<script setup>
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+<script setup lang="ts">
+import { computed, onBeforeUnmount, onMounted, ref, watch, type Component } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
@@ -57,40 +57,42 @@ const { t, locale } = useI18n()
 const { isDark, themeColor, themeColors, toggleTheme, setThemeColor } = useTheme()
 
 /* ---------------- 侧边栏折叠（持久化） ---------------- */
-const collapsed = ref(readString(STORAGE_KEYS.collapsed) === '1')
-watch(collapsed, (value) => writeString(STORAGE_KEYS.collapsed, value ? '1' : '0'))
+const collapsed = ref<boolean>(readString(STORAGE_KEYS.collapsed) === '1')
+watch(collapsed, (value: boolean) => writeString(STORAGE_KEYS.collapsed, value ? '1' : '0'))
 
-function toggleCollapsed() {
+function toggleCollapsed(): void {
   collapsed.value = !collapsed.value
 }
 
 /* ---------------- 面包屑 ---------------- */
-const activeMenu = computed(() => route.path)
-const currentTitle = computed(() => (route.meta.titleKey ? t(route.meta.titleKey) : ''))
-const currentIcon = computed(() => MENU_ICONS[route.meta.icon] || null)
+const activeMenu = computed<string>(() => route.path)
+const currentTitle = computed<string>(() =>
+  route.meta.titleKey ? t(route.meta.titleKey) : '',
+)
+const currentIcon = computed<Component | null>(() => MENU_ICONS[route.meta.icon as string] || null)
 
-function handleMenuSelect(index) {
+function handleMenuSelect(index: string): void {
   router.push(index)
 }
 
-function goHome() {
+function goHome(): void {
   router.push({ name: 'servers' })
 }
 
 /* ---------------- 顶栏操作 ---------------- */
-const isFullscreen = ref(false)
+const isFullscreen = ref<boolean>(false)
 
 /* ---------------- 命令面板（Ctrl+K / Cmd+K） ---------------- */
-const paletteVisible = ref(false)
+const paletteVisible = ref<boolean>(false)
 
-function handleGlobalKeydown(event) {
+function handleGlobalKeydown(event: KeyboardEvent): void {
   if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
     event.preventDefault()
     paletteVisible.value = true
   }
 }
 
-function toggleFullscreen() {
+function toggleFullscreen(): void {
   if (!document.fullscreenElement) {
     document.documentElement.requestFullscreen?.()
   } else {
@@ -98,33 +100,32 @@ function toggleFullscreen() {
   }
 }
 
-function syncFullscreen() {
+function syncFullscreen(): void {
   isFullscreen.value = Boolean(document.fullscreenElement)
 }
 
-function handleThemeColor(name) {
+function handleThemeColor(name: string): void {
   setThemeColor(name)
   ElMessage.success(t('theme.changed'))
 }
 
-function toggleLocale() {
+function toggleLocale(): void {
   setLocale(locale.value === 'en-US' ? 'zh-CN' : 'en-US')
 }
 
 /* ---------------- 当前管理员 ---------------- */
-const userInitial = computed(() => auth.username?.charAt(0).toUpperCase() || '?')
+const userInitial = computed<string>(() => auth.username?.charAt(0).toUpperCase() || '?')
 
 /* ---------------- 个人资料弹窗 ---------------- */
-const profileVisible = ref(false)
-const profileLoading = ref(false)
-const profileError = ref('')
+const profileVisible = ref<boolean>(false)
+const profileLoading = ref<boolean>(false)
+const profileError = ref<string>('')
 // /admin/auth/me 不返回 permissions，这里同时解码 JWT 作为补充。
-const profileClaims = ref(null)
+const profileClaims = ref<Record<string, unknown> | null>(null)
 
-const profilePermissions = computed(() => {
-  const fromClaims = Array.isArray(profileClaims.value?.permissions)
-    ? profileClaims.value.permissions
-    : []
+const profilePermissions = computed<string[]>(() => {
+  const raw = profileClaims.value?.permissions
+  const fromClaims = Array.isArray(raw) ? raw.map(String) : []
   if (fromClaims.length) return fromClaims
   const scope = auth.admin?.scope || profileClaims.value?.scope || ''
   return String(scope).split(' ').filter(Boolean)
@@ -132,7 +133,7 @@ const profilePermissions = computed(() => {
 
 // 我的菜单：取当前路由表里已注册的导航项（排除错误页和重复路径）。
 const profileMenus = computed(() => {
-  const seen = new Set()
+  const seen = new Set<string>()
   return router
     .getRoutes()
     .filter((item) => {
@@ -143,13 +144,13 @@ const profileMenus = computed(() => {
     })
     .map((item) => ({
       path: item.path,
-      titleKey: item.meta.titleKey,
-      icon: MENU_ICONS[item.meta.icon] || null,
+      titleKey: item.meta.titleKey as string,
+      icon: MENU_ICONS[item.meta.icon as string] || null,
     }))
     .sort((a, b) => a.path.localeCompare(b.path))
 })
 
-async function loadProfile() {
+async function loadProfile(): Promise<void> {
   profileLoading.value = true
   profileError.value = ''
   try {
@@ -164,24 +165,37 @@ async function loadProfile() {
 
 /* ---------------- 两步验证（MFA） ---------------- */
 const MFA_CODE_PATTERN = /^\d{6}$/
-const mfaEnabled = ref(false)
-const mfaSecret = ref('')
-const mfaOtpAuthUrl = ref('')
-const mfaCode = ref('')
-const mfaLoading = ref(false)
-const mfaError = ref('')
+const mfaEnabled = ref<boolean>(false)
+const mfaSecret = ref<string>('')
+const mfaOtpAuthUrl = ref<string>('')
+const mfaCode = ref<string>('')
+const mfaLoading = ref<boolean>(false)
+const mfaError = ref<string>('')
 
 /** /me 可能用不同字段名暴露 MFA 状态，这里逐个兼容；都没有时用本地提示。 */
-function mfaFlagOf(admin) {
+function mfaFlagOf(
+  admin:
+    | {
+        username?: string
+        mfaEnabled?: unknown
+        twoFactorEnabled?: unknown
+        mfa?: unknown
+      }
+    | null
+    | undefined,
+): boolean {
   if (!admin) return false
   if (typeof admin.mfaEnabled === 'boolean') return admin.mfaEnabled
   if (typeof admin.twoFactorEnabled === 'boolean') return admin.twoFactorEnabled
   if (typeof admin.mfa === 'boolean') return admin.mfa
-  if (admin.mfa && typeof admin.mfa.enabled === 'boolean') return admin.mfa.enabled
+  if (admin.mfa && typeof admin.mfa === 'object') {
+    const enabled = (admin.mfa as { enabled?: unknown }).enabled
+    if (typeof enabled === 'boolean') return enabled
+  }
   return readString(mfaHintKey(admin.username)) === '1'
 }
 
-function resetMfaState() {
+function resetMfaState(): void {
   mfaEnabled.value = mfaFlagOf(auth.admin)
   mfaSecret.value = ''
   mfaOtpAuthUrl.value = ''
@@ -189,17 +203,22 @@ function resetMfaState() {
   mfaError.value = ''
 }
 
-function mfaMessage(error, fallbackKey) {
-  return error?.response?.data?.message || t(fallbackKey)
+function mfaMessage(error: unknown, fallbackKey: string): string {
+  const response =
+    error && typeof error === 'object'
+      ? (error as { response?: { data?: { message?: unknown } } }).response
+      : undefined
+  const message = response?.data?.message
+  return typeof message === 'string' && message ? message : t(fallbackKey)
 }
 
-function validMfaCode() {
+function validMfaCode(): boolean {
   if (MFA_CODE_PATTERN.test(String(mfaCode.value || '').trim())) return true
   mfaError.value = t('profile.mfa.codeInvalid')
   return false
 }
 
-async function handleMfaEnroll() {
+async function handleMfaEnroll(): Promise<void> {
   try {
     await ElMessageBox.confirm(t('profile.mfa.enrollConfirm'), t('profile.mfa.enable'), {
       confirmButtonText: t('common.confirm'),
@@ -234,7 +253,7 @@ async function handleMfaEnroll() {
   }
 }
 
-async function handleMfaVerify() {
+async function handleMfaVerify(): Promise<void> {
   if (!validMfaCode()) return
   mfaError.value = ''
   mfaLoading.value = true
@@ -253,7 +272,7 @@ async function handleMfaVerify() {
   }
 }
 
-async function handleMfaDisable() {
+async function handleMfaDisable(): Promise<void> {
   if (!validMfaCode()) return
   mfaError.value = ''
   mfaLoading.value = true
@@ -270,21 +289,21 @@ async function handleMfaDisable() {
   }
 }
 
-function cancelMfaEnroll() {
+function cancelMfaEnroll(): void {
   mfaSecret.value = ''
   mfaOtpAuthUrl.value = ''
   mfaCode.value = ''
   mfaError.value = ''
 }
 
-function openProfile() {
+function openProfile(): void {
   profileVisible.value = true
   profileClaims.value = decodeJwtPayload(auth.token)
   resetMfaState()
   loadProfile()
 }
 
-function handleUserCommand(command) {
+function handleUserCommand(command: string): void {
   if (command === 'profile') {
     openProfile()
   } else if (command === 'logout') {
@@ -293,7 +312,7 @@ function handleUserCommand(command) {
 }
 
 /* ---------------- 登录欢迎提示 ---------------- */
-let welcomeTimer = null
+let welcomeTimer: ReturnType<typeof setTimeout> | null = null
 watch(
   () => auth.welcome,
   (value) => {
@@ -305,7 +324,7 @@ watch(
   { immediate: true },
 )
 
-async function handleLogout() {
+async function handleLogout(): Promise<void> {
   try {
     await ElMessageBox.confirm(t('header.logoutConfirm'), t('header.logoutTitle'), {
       confirmButtonText: t('header.logout'),
@@ -491,7 +510,7 @@ onBeforeUnmount(() => {
                     :key="option.name"
                     :command="option.name"
                   >
-                    <span class="theme-color-dot" :style="{ background: option.color }" />
+                    <span class="theme-color-dot" :class="`theme-color-dot--${option.name}`" />
                     <span :class="{ 'theme-active': themeColor === option.name }">
                       {{ t(option.labelKey) }}
                     </span>

@@ -1,4 +1,4 @@
-<script setup>
+<script setup lang="ts">
 import ExceptionResult from '../components/ExceptionResult.vue'
 </script>
 

@@ -1,19 +1,20 @@
-<script setup>
+<script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { Search } from '@element-plus/icons-vue'
 import DataTable from '../../components/DataTable.vue'
 import { MENU_ICONS } from '../../constants/menuIcons'
+import type { IconComponent, TableColumn } from '../../types/ui'
 
 defineOptions({ name: 'routes' })
 
 const router = useRouter()
 const { t, te } = useI18n()
 
-const keyword = ref('')
+const keyword = ref<string>('')
 
-const columns = [
+const columns: TableColumn[] = [
   { key: 'name', label: 'routes.columns.name', minWidth: 150 },
   { key: 'path', label: 'routes.columns.path', minWidth: 220, showOverflowTooltip: true },
   { key: 'titleKey', label: 'routes.columns.titleKey', minWidth: 200 },
@@ -23,7 +24,7 @@ const columns = [
 
 /** 路由表快照：只读展示注册信息，便于排查菜单/缓存配置。 */
 const routes = computed(() => {
-  const seen = new Set()
+  const seen = new Set<string>()
   return router
     .getRoutes()
     .filter((item) => {
@@ -56,7 +57,7 @@ const filteredRoutes = computed(() => {
   )
 })
 
-function iconOf(name) {
+function iconOf(name: string): IconComponent | null {
   return MENU_ICONS[name] || null
 }
 </script>

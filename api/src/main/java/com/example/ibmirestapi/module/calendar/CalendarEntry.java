@@ -9,7 +9,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 
 @Data
-@TableName("ORDERLIB.CALENDAR")
+@TableName("CALENDAR")
 public class CalendarEntry {
 
     @TableId("CAL_DATE")

@@ -34,13 +34,10 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class UserAuthService {
 
-    private static final Set<String> WRITE_PERMISSIONS = Set.of(
-            "orders.edit", "orders.delete", "orders.export", "orders.import",
-            "calendar.sync", "calendar.event");
-
     private final ServerProperties serverProperties;
     private final SecurityProperties securityProperties;
     private final AuthProperties authProperties;
+    private final GroupResolver groupResolver;
     private final MenuService menuService;
     private final IbmAuthenticator ibmAuthenticator;
     private final TokenService tokenService;
@@ -102,7 +99,7 @@ public class UserAuthService {
 
         List<String> scopes = new ArrayList<>();
         scopes.add("ibmi.read");
-        List<String> groups = authProperties.getUserGroups().getOrDefault(user, List.of());
+        List<String> groups = groupResolver.groupsOf(serverId, user);
         boolean canWrite = groups.stream().anyMatch(authProperties.getWriteGroups()::contains);
 
         if (server.getCapabilities().contains("orders")
@@ -124,11 +121,12 @@ public class UserAuthService {
             }
         }
 
+        Set<String> writeRequiredMenus = menuService.writeRequiredMenus();
         List<String> permissions = levels.entrySet().stream()
                 .filter(entry -> entry.getValue() >= 2)
                 .map(Map.Entry::getKey)
                 // 未配置 ACL 时，“全部可用”的兜底不应绕过写权限的组限制。
-                .filter(permission -> !WRITE_PERMISSIONS.contains(permission)
+                .filter(permission -> !writeRequiredMenus.contains(permission.toUpperCase())
                         || canWrite || menuService.aclConfigured())
                 .collect(Collectors.toList());
 

@@ -11,7 +11,7 @@ import java.time.LocalDateTime;
  * One changed field of an order update, kept for the order history view.
  */
 @Data
-@TableName("ORDERLIB.ORDER_HISTORY")
+@TableName("ORDER_HISTORY")
 public class OrderHistory {
 
     @TableId("ID")

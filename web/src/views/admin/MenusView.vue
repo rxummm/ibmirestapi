@@ -1,16 +1,18 @@
-<script setup>
+<script setup lang="ts">
 import { computed, nextTick, onMounted, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { ElMessage, ElMessageBox, type FormInstance } from 'element-plus'
 import { Plus, Refresh } from '@element-plus/icons-vue'
 import {
   createAccessMenu,
   deleteAccessMenu,
   fetchAccessMenus,
   updateAccessMenu,
+  type AccessMenuNode,
 } from '../../api/access'
 import IconPicker from '../../components/IconPicker.vue'
-import { MENU_ZONES, menuZoneCode, menuZoneOf } from '../../utils/menuZone'
+import { MENU_ZONES, menuZoneCode } from '../../utils/menuZone'
+import { responseErrorMessage } from '../../utils/error'
 import { useFormDraft } from '../../composables/useFormDraft'
 
 defineOptions({ name: 'menus' })
@@ -18,59 +20,60 @@ defineOptions({ name: 'menus' })
 const { t, te } = useI18n()
 
 /* ---------------- 菜单树 ---------------- */
-const menuTree = ref([])
-const tableKey = ref(0)
-const loading = ref(false)
-const error = ref('')
+const menuTree = ref<AccessMenuNode[]>([])
+const tableKey = ref<number>(0)
+const loading = ref<boolean>(false)
+const error = ref<string>('')
 
 /**
  * 后端菜单节点以 camelCase 返回；这里兼容大写列名的写法，
  * 以便管理接口与授权接口返回结构不一致时页面仍可展示。
  */
-function field(row, ...names) {
+function field(row: unknown, ...names: string[]): unknown {
+  const record = row !== null && typeof row === 'object' ? (row as Record<string, unknown>) : {}
   for (const name of names) {
-    const value = row?.[name]
+    const value = record[name]
     if (value !== undefined && value !== null) return value
   }
   return undefined
 }
 
-function menuKeyOf(row) {
+function menuKeyOf(row: unknown): string {
   return String(field(row, 'menuKey', 'MENU_KEY') ?? '')
 }
 
-function titleKeyOf(row) {
+function titleKeyOf(row: unknown): string {
   return String(field(row, 'titleKey', 'TITLE_KEY') ?? '')
 }
 
-function parentKeyOf(row) {
+function parentKeyOf(row: unknown): unknown {
   return field(row, 'parentKey', 'PARENT_KEY') ?? ''
 }
 
-function pathOf(row) {
+function pathOf(row: unknown): unknown {
   return field(row, 'path', 'PATH')
 }
 
-function iconOf(row) {
+function iconOf(row: unknown): unknown {
   return field(row, 'icon', 'ICON')
 }
 
-function sortNoOf(row) {
+function sortNoOf(row: unknown): unknown {
   return field(row, 'sortNo', 'SORT_NO')
 }
 
-function zoneCodeOf(row) {
-  return menuZoneOf(row)
+function zoneCodeOf(row: unknown): string {
+  return menuZoneCode(field(row, 'zone', 'ZONE'))
 }
 
-function zoneLabel(code) {
+function zoneLabel(code: unknown): string {
   const value = menuZoneCode(code)
   if (!value) return t('menus.zone.none')
   const key = `menus.zone.${value}`
   return te(key) ? t(key) : value
 }
 
-function zoneTagType(code) {
+function zoneTagType(code: unknown): string {
   switch (menuZoneCode(code)) {
     case 'PUBLIC':
       return 'success'
@@ -83,28 +86,28 @@ function zoneTagType(code) {
   }
 }
 
-function zoneOptionLabel(zone) {
+function zoneOptionLabel(zone: string): string {
   return zone === 'OPS' ? t('menus.zone.opsNotRecommended') : zoneLabel(zone)
 }
 
-function levelOf(row) {
+function levelOf(row: unknown): unknown {
   return field(row, 'level', 'LEVEL')
 }
 
-function menuTitle(row) {
+function menuTitle(row: unknown): string {
   const key = titleKeyOf(row)
   if (key && te(key)) return t(key)
   return key || menuKeyOf(row) || '-'
 }
 
-function levelType(level) {
+function levelType(level: unknown): string {
   const code = Number(level)
   if (code >= 2) return 'success'
   if (code === 1) return 'warning'
   return 'info'
 }
 
-function levelLabel(level) {
+function levelLabel(level: unknown): string {
   if (level === undefined) return '-'
   const code = Number(level)
   if (code >= 2) return t('access.level.available')
@@ -112,7 +115,10 @@ function levelLabel(level) {
   return t('access.level.hidden')
 }
 
-function flattenMenus(nodes, out = []) {
+function flattenMenus(
+  nodes: AccessMenuNode[] | undefined,
+  out: AccessMenuNode[] = [],
+): AccessMenuNode[] {
   for (const node of nodes || []) {
     out.push(node)
     if (node?.children?.length) flattenMenus(node.children, out)
@@ -120,12 +126,12 @@ function flattenMenus(nodes, out = []) {
   return out
 }
 
-const flatMenus = computed(() => flattenMenus(menuTree.value))
+const flatMenus = computed<AccessMenuNode[]>(() => flattenMenus(menuTree.value))
 
 /** 后端树节点可能不带 parentKey，用树结构补出父级。 */
-const parentMap = computed(() => {
-  const map = new Map()
-  const walk = (nodes, parentKey = '') => {
+const parentMap = computed<Map<string, string>>(() => {
+  const map = new Map<string, string>()
+  const walk = (nodes: AccessMenuNode[] | undefined, parentKey = ''): void => {
     for (const node of nodes || []) {
       const key = menuKeyOf(node)
       if (key) map.set(key, parentKey)
@@ -136,13 +142,13 @@ const parentMap = computed(() => {
   return map
 })
 
-function parentOf(row) {
+function parentOf(row: unknown): string {
   const explicit = parentKeyOf(row)
   if (explicit) return String(explicit)
   return parentMap.value.get(menuKeyOf(row)) || ''
 }
 
-function findNode(nodes, key) {
+function findNode(nodes: AccessMenuNode[] | undefined, key: string): AccessMenuNode | null {
   for (const node of nodes || []) {
     if (menuKeyOf(node) === key) return node
     const found = findNode(node.children, key)
@@ -151,19 +157,22 @@ function findNode(nodes, key) {
   return null
 }
 
-function collectKeys(node, keys) {
+function collectKeys(node: unknown, keys: Set<string>): Set<string> {
   const key = menuKeyOf(node)
   if (key) keys.add(key)
-  for (const child of node?.children || []) collectKeys(child, keys)
+  const children = field(node, 'children')
+  if (Array.isArray(children)) {
+    for (const child of children) collectKeys(child, keys)
+  }
   return keys
 }
 
 /* ---------------- 新增 / 编辑对话框 ---------------- */
-const dialogVisible = ref(false)
-const editing = ref(false)
-const submitting = ref(false)
-const submitError = ref('')
-const formRef = ref()
+const dialogVisible = ref<boolean>(false)
+const editing = ref<boolean>(false)
+const submitting = ref<boolean>(false)
+const submitError = ref<string>('')
+const formRef = ref<FormInstance>()
 
 const form = reactive({
   menuKey: '',
@@ -176,7 +185,7 @@ const form = reactive({
 })
 
 /* 未提交内容按「表单 + ID」存草稿：新增一份，编辑时每条菜单一份。 */
-const draftScope = ref('')
+const draftScope = ref<string>('')
 const draft = useFormDraft({
   form,
   scope: () => draftScope.value,
@@ -192,7 +201,7 @@ const rules = computed(() => ({
 
 /** 上级菜单候选：编辑时排除自身及其子孙，避免形成环。 */
 const parentOptions = computed(() => {
-  const blocked = new Set()
+  const blocked = new Set<string>()
   if (editing.value && form.menuKey) {
     const node = findNode(menuTree.value, form.menuKey)
     if (node) collectKeys(node, blocked)
@@ -222,7 +231,7 @@ const zoneOptions = computed(() => {
   return current && !MENU_ZONES.includes(current) ? [...MENU_ZONES, current] : MENU_ZONES
 })
 
-function openCreate() {
+function openCreate(): void {
   editing.value = false
   submitError.value = ''
   draftScope.value = 'menus:create'
@@ -240,7 +249,7 @@ function openCreate() {
   nextTick(() => formRef.value?.clearValidate())
 }
 
-function openEdit(row) {
+function openEdit(row: AccessMenuNode): void {
   editing.value = true
   submitError.value = ''
   draftScope.value = `menus:edit:${menuKeyOf(row)}`
@@ -258,7 +267,7 @@ function openEdit(row) {
   nextTick(() => formRef.value?.clearValidate())
 }
 
-async function handleSubmit() {
+async function handleSubmit(): Promise<void> {
   if (submitting.value) return
   const valid = await formRef.value?.validate().catch(() => false)
   if (!valid) return
@@ -285,18 +294,18 @@ async function handleSubmit() {
     draft.clear()
     dialogVisible.value = false
     await loadMenus()
-  } catch (error) {
+  } catch (error: unknown) {
     // 全局提示由 Axios 拦截器展示；对话框内保留后端 message（如父子 ZONE 不一致）。
-    submitError.value = error?.response?.data?.message || t('menus.submitFailed')
+    submitError.value = responseErrorMessage(error) || t('menus.submitFailed')
   } finally {
     submitting.value = false
   }
 }
 
 /* ---------------- 删除 ---------------- */
-const deletingKey = ref('')
+const deletingKey = ref<string>('')
 
-async function handleDelete(row) {
+async function handleDelete(row: AccessMenuNode): Promise<void> {
   const key = menuKeyOf(row)
   if (!key) return
 
@@ -327,7 +336,7 @@ async function handleDelete(row) {
 }
 
 /* ---------------- 加载 ---------------- */
-async function loadMenus() {
+async function loadMenus(): Promise<void> {
   loading.value = true
   error.value = ''
   try {

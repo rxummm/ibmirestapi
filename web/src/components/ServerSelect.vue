@@ -1,22 +1,40 @@
-<script setup>
+<script setup lang="ts">
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 
-const props = defineProps({
-  modelValue: { type: String, default: '' },
+interface ServerOption {
+  serverId: string
+  description?: string
+}
+
+interface Props {
+  modelValue?: string
   /** [{ serverId, description? }] */
-  options: { type: Array, default: () => [] },
-  loading: { type: Boolean, default: false },
-  disabled: { type: Boolean, default: false },
-  placeholder: { type: String, default: '' },
-  emptyText: { type: String, default: '' },
+  options?: ServerOption[]
+  loading?: boolean
+  disabled?: boolean
+  placeholder?: string
+  emptyText?: string
+}
+
+const props = withDefaults(defineProps<Props>(), {
+  modelValue: '',
+  options: () => [],
+  loading: false,
+  disabled: false,
+  placeholder: '',
+  emptyText: '',
 })
 
-const emit = defineEmits(['update:modelValue'])
+const emit = defineEmits<{
+  'update:modelValue': [value: string]
+}>()
 const { t } = useI18n()
 
-const resolvedPlaceholder = computed(() => props.placeholder || t('server.selectPlaceholder'))
-const resolvedEmptyText = computed(() => props.emptyText || t('server.empty'))
+const resolvedPlaceholder = computed<string>(
+  () => props.placeholder || t('server.selectPlaceholder'),
+)
+const resolvedEmptyText = computed<string>(() => props.emptyText || t('server.empty'))
 </script>
 
 <template>

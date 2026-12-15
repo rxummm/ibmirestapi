@@ -1,10 +1,11 @@
-<script setup>
+<script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { ElMessage } from 'element-plus'
+import { ElMessage, type FormInstance } from 'element-plus'
 import { MagicStick, Refresh } from '@element-plus/icons-vue'
 import { fetchClients } from '../../api/clients'
 import { issueToken } from '../../api/tokens'
+import type { ApiRow } from '../../types/api'
 import { decodeJwtPayload } from '../../utils/jwt'
 import { formatDateTime, formatEpochSeconds } from '../../utils/format'
 
@@ -12,15 +13,23 @@ defineOptions({ name: 'token-tool' })
 
 const { t, locale } = useI18n()
 
-const clients = ref([])
-const clientsLoading = ref(false)
-const clientsError = ref('')
+const clients = ref<ApiRow[]>([])
+const clientsLoading = ref<boolean>(false)
+const clientsError = ref<string>('')
 
-const formRef = ref()
-const issuing = ref(false)
-const issueError = ref('')
-const issued = ref(null)
-const claims = ref(null)
+const formRef = ref<FormInstance>()
+const issuing = ref<boolean>(false)
+const issueError = ref<string>('')
+/** 签发结果里只保留展示所需的元数据（不保存完整 token）。 */
+interface IssuedTokenInfo {
+  scope: string
+  expiresIn: number
+  tokenType: string
+  expiresAt: number
+}
+
+const issued = ref<IssuedTokenInfo | null>(null)
+const claims = ref<Record<string, unknown> | null>(null)
 
 const form = reactive({
   clientId: '',
@@ -31,7 +40,7 @@ const rules = computed(() => ({
   clientId: [{ required: true, message: t('validation.clientRequired'), trigger: 'change' }],
 }))
 
-async function loadClients() {
+async function loadClients(): Promise<void> {
   clientsLoading.value = true
   clientsError.value = ''
   try {
@@ -44,9 +53,9 @@ async function loadClients() {
   }
 }
 
-function claimTags(key, value) {
+function claimTags(key: string, value: unknown): string[] | null {
   if (['exp', 'iat', 'nbf'].includes(key)) return null
-  let tags = null
+  let tags: string[] | null = null
   if (Array.isArray(value)) tags = value.map(String)
   else if (key === 'scope' && typeof value === 'string') {
     tags = value.split(/\s+/).filter(Boolean)
@@ -54,16 +63,16 @@ function claimTags(key, value) {
   return tags && tags.length ? tags : null
 }
 
-function claimDisplay(key, value) {
+function claimDisplay(key: string, value: unknown): string {
   if (['exp', 'iat', 'nbf'].includes(key)) return formatEpochSeconds(value, locale.value)
-  let text
+  let text: string
   if (Array.isArray(value)) text = value.join(', ')
   else if (value !== null && typeof value === 'object') text = JSON.stringify(value)
   else text = String(value ?? '')
   return text === '' ? '-' : text
 }
 
-const claimLabels = computed(() => ({
+const claimLabels = computed<Record<string, string>>(() => ({
   sub: t('tokens.claimSub'),
   scope: t('tokens.claimScope'),
   servers: t('tokens.claimServers'),
@@ -87,7 +96,7 @@ const claimRows = computed(() => {
   }))
 })
 
-async function handleIssue() {
+async function handleIssue(): Promise<void> {
   if (!formRef.value) return
   const valid = await formRef.value.validate().catch(() => false)
   if (!valid) return
@@ -98,7 +107,7 @@ async function handleIssue() {
   claims.value = null
 
   try {
-    const payload = { clientId: form.clientId }
+    const payload: { clientId: string; scope?: string } = { clientId: form.clientId }
     const scope = form.scope.trim()
     if (scope) payload.scope = scope
 

@@ -24,8 +24,13 @@
 |---|---|---|
 | P0 | 工程配置：tsconfig、`vue-tsc`、`env.d.ts`、eslint TS 插件、`typecheck` 脚本 | 0.5–1 天 |
 | P1 | API 层与 stores 类型化（使用 OpenAPI 生成的类型） | 1–2 天 |
+| P1 进度 | ✅ portal 已完成（2026-12-15）：`src/api/*` 与 `src/stores/*` 已迁移为 TS，`typecheck / check / test / build / lint` 全绿 | — |
+| P1 进度 | ✅ web 已完成（2026-12-15）：`src/api/*`、`src/stores/*` 迁移为 TS，接入 `@api-generated` 生成类型，`typecheck / check / test / build / lint` 全绿 | — |
 | P2 | composables / utils / 公共组件泛型化，视图改 `<script setup lang="ts">` | 2–3 天 |
+| P2 进度 | ✅ web 已完成（2026-12-15）：`composables/*`、`utils/*`、`constants/*`、`router`、`i18n` 迁移为 TS；`App.vue`、`layouts/*`、`components/**`、`views/**` 改为 `<script setup lang="ts">`（props/emits 泛型、表格插槽 row 出口收窄）。单元测试仍保留 `.spec.js`（P3 处理），`typecheck / check / test / build / lint` 全绿 | — |
 | P3 | 收紧 `strict: true`、消除 `any`、旧 JS 文件清零 | 后续 |
+| P3 进度 | ✅ portal 已完成（2026-12-15）：先开 `strictNullChecks + noImplicitAny` 修复 239 个错误，再直接开启 `strict: true` 并修完剩余 3 个（catch 变量 unknown 的错误状态码访问）。`typecheck / check / test / build / lint` 全绿。剩余 `any`：`api/http.ts` 的 axios 声明合并（`AxiosRequestConfig<D = any, P = any>`，必须与 axios 原声明一致）与 `components/RecordTable.vue` 的动态后端行 / 筛选条件（`Record<string, any>`，模板插槽需要）；其余动态数据已改为 `unknown` + 类型收窄或 `Record<string, unknown>`。 | — |
+| P3 进度 | ✅ web 已完成（2026-12-15）：先开 `strictNullChecks + noImplicitAny` 修复 13 个错误（命令面板索引可选、tags store 的隐式 this/回调参数、wangEditor 缺少类型声明），再开启 `strict: true` 后直接 0 错误。`ApiRow` 由 `Record<string, any>` 收紧为 `Record<string, unknown>`，并据此修复 20 处视图访问；新增 `types/ui.ts`（表格列 / 状态标签类型）与 `utils/error.ts`（catch 变量 unknown 的收窄工具）。`src/**/__tests__/*.spec.js` 全部迁移为 `.spec.ts`，`src/` 下已无 `.js`。剩余 `any`：1 处，`api/http.ts` 的 axios 声明合并（`AxiosRequestConfig<D = any>`，必须与 axios 原声明保持一致）。`typecheck / check / test / build / lint` 全绿（75 个测试）。 | — |
 
 ## 4. 工程配置
 

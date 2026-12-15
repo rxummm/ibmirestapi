@@ -13,6 +13,7 @@ import java.util.Collections;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -95,6 +96,17 @@ public class MenuService {
 
     public boolean aclConfigured() {
         return accessGrantService.aclConfigured();
+    }
+
+    /**
+     * Menu keys that require membership of a write group. Populated from the
+     * MENU.REQUIRES_WRITE_GROUP metadata instead of a hardcoded list.
+     */
+    public Set<String> writeRequiredMenus() {
+        return accessGrantService.enabledMenus().stream()
+                .filter(menu -> "Y".equalsIgnoreCase(String.valueOf(menu.get("REQUIRES_WRITE_GROUP"))))
+                .map(menu -> String.valueOf(menu.get("MENU_KEY")).toUpperCase(Locale.ROOT))
+                .collect(Collectors.toSet());
     }
 
     /**

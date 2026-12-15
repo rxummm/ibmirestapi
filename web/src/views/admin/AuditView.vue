@@ -1,16 +1,19 @@
-<script setup>
+<script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { useRoute, useRouter, type LocationQuery } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { CollectionTag, CopyDocument, Delete, Download, Lock, Refresh } from '@element-plus/icons-vue'
 import { exportAuditLogs, fetchAuditLogs, fetchAuditTrace } from '../../api/audit'
 import { fetchAdminServers } from '../../api/servers'
+import type { ApiRow } from '../../types/api'
+import type { StatusTagMap, TableColumn } from '../../types/ui'
+import { httpMethodType, httpStatusType } from '../../constants/dict'
 import { formatDetail, formatNumber } from '../../utils/format'
 import { downloadBlob } from '../../utils/download'
 import { copyText } from '../../utils/clipboard'
 import { isCanceled } from '../../utils/request'
-import { useSavedViews } from '../../composables/useSavedViews'
+import { useSavedViews, type SavedView } from '../../composables/useSavedViews'
 import { confirmDelete } from '../../composables/useConfirmDelete'
 import DataTable from '../../components/DataTable.vue'
 import QueryBar from '../../components/QueryBar.vue'
@@ -28,12 +31,12 @@ const FILTER_DEBOUNCE = 300
 const filters = reactive({
   client: '',
   server: '',
-  status: null,
+  status: null as number | null,
   traceId: '',
 })
 
 /* ---------------- 筛选状态与 URL 同步 ---------------- */
-function readQuery(query) {
+function readQuery(query: LocationQuery): void {
   filters.client = typeof query.client === 'string' ? query.client : ''
   filters.server = typeof query.server === 'string' ? query.server : ''
   filters.traceId = typeof query.traceId === 'string' ? query.traceId : ''
@@ -41,12 +44,12 @@ function readQuery(query) {
   filters.status = Number.isInteger(status) && status > 0 ? status : null
 }
 
-function applyQuery() {
+function applyQuery(): void {
   readQuery(route.query)
 }
 
-function queryFromFilters() {
-  const query = {}
+function queryFromFilters(): Record<string, string> {
+  const query: Record<string, string> = {}
   if (filters.client.trim()) query.client = filters.client.trim()
   if (filters.server) query.server = filters.server
   if (filters.status !== null && filters.status !== undefined) {
@@ -56,7 +59,7 @@ function queryFromFilters() {
   return query
 }
 
-function syncQuery() {
+function syncQuery(): void {
   router.replace({ query: queryFromFilters() }).catch(() => {})
 }
 
@@ -69,25 +72,25 @@ const hasFilters = computed(
 )
 
 /* ---------------- 列表请求：防抖 + 取消上一次 ---------------- */
-const rows = ref([])
-const total = ref(0)
-const page = ref(0)
-const size = ref(20)
-const loading = ref(false)
-const error = ref('')
-const servers = ref([])
+const rows = ref<ApiRow[]>([])
+const total = ref<number>(0)
+const page = ref<number>(0)
+const size = ref<number>(20)
+const loading = ref<boolean>(false)
+const error = ref<string>('')
+const servers = ref<ApiRow[]>([])
 
-let debounceTimer = null
-let auditController = null
+let debounceTimer: ReturnType<typeof setTimeout> | null = null
+let auditController: AbortController | null = null
 
-function cancelDebounce() {
+function cancelDebounce(): void {
   if (debounceTimer) {
     clearTimeout(debounceTimer)
     debounceTimer = null
   }
 }
 
-function scheduleLoad() {
+function scheduleLoad(): void {
   cancelDebounce()
   debounceTimer = setTimeout(() => {
     debounceTimer = null
@@ -95,7 +98,7 @@ function scheduleLoad() {
   }, FILTER_DEBOUNCE)
 }
 
-async function loadServers() {
+async function loadServers(): Promise<void> {
   try {
     servers.value = await fetchAdminServers()
   } catch {
@@ -103,7 +106,7 @@ async function loadServers() {
   }
 }
 
-async function loadAudit() {
+async function loadAudit(): Promise<void> {
   cancelDebounce()
   auditController?.abort()
   const controller = new AbortController()
@@ -150,7 +153,7 @@ watch(
 )
 
 /* ---------------- 保存的筛选视图 ---------------- */
-const selectedViewId = ref('')
+const selectedViewId = ref<string>('')
 
 const {
   views: savedViews,
@@ -160,8 +163,8 @@ const {
 } = useSavedViews({
   page: 'audit',
   getQuery: queryFromFilters,
-  applyQuery: (query) => {
-    readQuery(query)
+  applyQuery: (query: Record<string, unknown>) => {
+    readQuery(query as LocationQuery)
     page.value = 0
     loadAudit()
   },
@@ -169,7 +172,7 @@ const {
 
 watch(
   savedViews,
-  (views) => {
+  (views: SavedView[]) => {
     if (selectedViewId.value && !views.some((view) => view.id === selectedViewId.value)) {
       selectedViewId.value = ''
     }
@@ -177,13 +180,13 @@ watch(
   { deep: true },
 )
 
-function handleApplyView(id) {
+function handleApplyView(id: string): void {
   if (!id) return
   applyView(id)
 }
 
-async function handleSaveView() {
-  let name
+async function handleSaveView(): Promise<void> {
+  let name: string | undefined
   try {
     const result = await ElMessageBox.prompt(
       t('savedViews.namePlaceholder'),
@@ -211,7 +214,7 @@ async function handleSaveView() {
   }
 }
 
-async function handleDeleteView() {
+async function handleDeleteView(): Promise<void> {
   const view = savedViews.value.find((item) => item.id === selectedViewId.value)
   if (!view) return
 
@@ -227,9 +230,9 @@ async function handleDeleteView() {
 }
 
 /* ---------------- 导出 CSV ---------------- */
-const exporting = ref(false)
+const exporting = ref<boolean>(false)
 
-async function handleExport() {
+async function handleExport(): Promise<void> {
   exporting.value = true
   try {
     const { blob, filename } = await exportAuditLogs({
@@ -247,12 +250,12 @@ async function handleExport() {
   }
 }
 
-function handleSearch() {
+function handleSearch(): void {
   page.value = 0
   loadAudit()
 }
 
-function handleReset() {
+function handleReset(): void {
   filters.client = ''
   filters.server = ''
   filters.status = null
@@ -261,68 +264,45 @@ function handleReset() {
   loadAudit()
 }
 
-function handlePageChange(value) {
+function handlePageChange(value: number): void {
   // AppPagination 统一抛 0 起页码，与后端 page 参数一致
   page.value = value
   loadAudit()
 }
 
-function handleSizeChange(value) {
+function handleSizeChange(value: number): void {
   size.value = value
   page.value = 0
   loadAudit()
 }
 
-function statusType(status) {
-  const code = Number(status)
-  if (!Number.isFinite(code)) return 'info'
-  if (code >= 500) return 'danger'
-  if (code >= 400) return 'warning'
-  return 'success'
-}
-
-function methodType(method) {
-  switch ((method || '').toUpperCase()) {
-    case 'GET':
-      return 'success'
-    case 'POST':
-      return 'primary'
-    case 'PUT':
-    case 'PATCH':
-      return 'warning'
-    case 'DELETE':
-      return 'danger'
-    default:
-      return 'info'
-  }
-}
-
-function detailText(row) {
+function detailText(row: ApiRow): string {
   return formatDetail(row.DETAIL) || t('audit.detailEmpty')
 }
 
-function durationText(value) {
+function durationText(value: unknown): string {
   if (value === null || value === undefined || value === '') return '-'
   return t('audit.durationValue', { value: formatNumber(value) })
 }
 
 /* ---------------- 行详情抽屉 + trace 聚合 ---------------- */
-const drawerVisible = ref(false)
-const selectedRow = ref(null)
-const traceRows = ref([])
-const traceLoading = ref(false)
-const traceError = ref('')
+const drawerVisible = ref<boolean>(false)
+const selectedRow = ref<ApiRow | null>(null)
+const traceRows = ref<ApiRow[]>([])
+const traceLoading = ref<boolean>(false)
+const traceError = ref<string>('')
 let traceRequestId = 0
 
 /** 后端可能返回数组或分页对象，统一成数组。 */
-function normalizeTrace(data) {
-  if (Array.isArray(data)) return data
-  if (Array.isArray(data?.content)) return data.content
-  if (Array.isArray(data?.items)) return data.items
+function normalizeTrace(data: unknown): ApiRow[] {
+  if (Array.isArray(data)) return data as ApiRow[]
+  const record = data !== null && typeof data === 'object' ? (data as Record<string, unknown>) : {}
+  if (Array.isArray(record.content)) return record.content as ApiRow[]
+  if (Array.isArray(record.items)) return record.items as ApiRow[]
   return []
 }
 
-async function loadTrace(traceId) {
+async function loadTrace(traceId: string): Promise<void> {
   const requestId = ++traceRequestId
   traceRows.value = []
   traceError.value = ''
@@ -341,14 +321,22 @@ async function loadTrace(traceId) {
   }
 }
 
-function openRow(row) {
+function openRow(row: ApiRow): void {
   selectedRow.value = row
   drawerVisible.value = true
-  loadTrace(row?.TRACE_ID)
+  loadTrace(String(row?.TRACE_ID ?? ''))
+}
+
+/** 详情抽屉的时间列：后端字段是动态列名，这里收窄成 TimeText 接受的类型。 */
+function eventTimeOf(row: ApiRow | null | undefined): string | number | Date | undefined {
+  const value = row?.EVENT_TIME
+  return typeof value === 'string' || typeof value === 'number' || value instanceof Date
+    ? value
+    : undefined
 }
 
 /** URI 命中权限相关接口时，提供跳转入口。 */
-const accessTarget = computed(() => {
+const accessTarget = computed<{ name: string; labelKey: string } | null>(() => {
   const uri = String(selectedRow.value?.URI || '')
   if (uri.includes('/access/requests')) {
     return { name: 'access-requests', labelKey: 'audit.openAccessRequests' }
@@ -359,11 +347,11 @@ const accessTarget = computed(() => {
   return null
 })
 
-function goAccessTarget() {
+function goAccessTarget(): void {
   if (accessTarget.value) router.push({ name: accessTarget.value.name })
 }
 
-async function copyTraceId() {
+async function copyTraceId(): Promise<void> {
   const traceId = selectedRow.value?.TRACE_ID
   if (!traceId) return
   try {
@@ -375,7 +363,7 @@ async function copyTraceId() {
 }
 
 /* ---------------- 表格列定义 ---------------- */
-const columns = [
+const columns: TableColumn[] = [
   { key: 'ID', label: 'audit.columns.id', minWidth: 140, showOverflowTooltip: true },
   { key: 'EVENT_TIME', label: 'audit.columns.eventTime', minWidth: 170 },
   { key: 'EVENT_TYPE', label: 'audit.columns.eventType', minWidth: 130 },
@@ -389,11 +377,11 @@ const columns = [
 ]
 
 /** 按当前数据里的 HTTP 状态码生成 StatusTag 映射，保留按区间取色的规则 */
-const statusMap = computed(() => {
-  const map = {}
+const statusMap = computed<StatusTagMap>(() => {
+  const map: StatusTagMap = {}
   for (const row of rows.value) {
     if (row.STATUS === null || row.STATUS === undefined || row.STATUS === '') continue
-    map[String(row.STATUS)] = { type: statusType(row.STATUS) }
+    map[String(row.STATUS)] = { type: httpStatusType(row.STATUS) }
   }
   return map
 })
@@ -530,7 +518,7 @@ onBeforeUnmount(() => {
       </template>
 
       <template #cell-METHOD="{ row }">
-        <el-tag :type="methodType(row.METHOD)" size="small">
+        <el-tag :type="httpMethodType(row.METHOD)" size="small">
           {{ row.METHOD || '-' }}
         </el-tag>
       </template>
@@ -584,7 +572,7 @@ onBeforeUnmount(() => {
 
         <el-descriptions :column="1" border size="small">
           <el-descriptions-item :label="t('audit.columns.eventTime')">
-            <TimeText :value="selectedRow.EVENT_TIME" />
+            <TimeText :value="eventTimeOf(selectedRow)" />
           </el-descriptions-item>
           <el-descriptions-item :label="t('audit.columns.eventType')">
             {{ selectedRow.EVENT_TYPE || '-' }}
@@ -647,7 +635,7 @@ onBeforeUnmount(() => {
             </el-table-column>
             <el-table-column :label="t('audit.columns.method')" width="90">
               <template #default="{ row }">
-                <el-tag :type="methodType(row.METHOD)" size="small">
+                <el-tag :type="httpMethodType(row.METHOD)" size="small">
                   {{ row.METHOD || '-' }}
                 </el-tag>
               </template>
@@ -663,7 +651,7 @@ onBeforeUnmount(() => {
             </el-table-column>
             <el-table-column :label="t('audit.columns.status')" width="90" align="right">
               <template #default="{ row }">
-                <el-tag :type="statusType(row.STATUS)" size="small">
+                <el-tag :type="httpStatusType(row.STATUS)" size="small">
                   {{ row.STATUS ?? '-' }}
                 </el-tag>
               </template>

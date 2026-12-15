@@ -1,32 +1,42 @@
-<script setup>
+<script setup lang="ts">
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { DICTS } from '../constants/dict'
+import { DICTS, type DictOption } from '../constants/dict'
 
 /**
- * 字典下拉框：选项来自 constants/dict.js，文案统一走 i18n。
+ * 字典下拉框：选项来自 constants/dict.ts，文案统一走 i18n。
  *
  * dict 既可以是 DICTS 中的字典名（如 'ORDER_STATUS'），
  * 也可以直接传入 [{ value, labelKey }] 选项数组，方便局部字典复用。
  */
-const props = defineProps({
-  modelValue: { type: [String, Number], default: '' },
+interface Props {
+  modelValue?: string | number
   /** 字典名或选项数组 */
-  dict: { type: [String, Array], default: '' },
-  placeholder: { type: String, default: '' },
-  clearable: { type: Boolean, default: true },
-  filterable: { type: Boolean, default: false },
+  dict?: string | DictOption[]
+  placeholder?: string
+  clearable?: boolean
+  filterable?: boolean
+}
+
+const props = withDefaults(defineProps<Props>(), {
+  modelValue: '',
+  dict: '',
+  placeholder: '',
+  clearable: true,
+  filterable: false,
 })
 
-const emit = defineEmits(['update:modelValue'])
+const emit = defineEmits<{
+  'update:modelValue': [value: string | number]
+}>()
 const { t } = useI18n()
 
-const options = computed(() => {
+const options = computed<DictOption[]>(() => {
   if (Array.isArray(props.dict)) return props.dict
   return DICTS[props.dict] || []
 })
 
-function labelOf(option) {
+function labelOf(option: DictOption & { label?: string }): string {
   if (option.labelKey) return t(option.labelKey)
   return option.label ?? String(option.value)
 }

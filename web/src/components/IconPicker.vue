@@ -1,5 +1,5 @@
-<script setup>
-import { computed, ref } from 'vue'
+<script setup lang="ts">
+import { computed, ref, type Component } from 'vue'
 import { useI18n } from 'vue-i18n'
 import * as ElementPlusIcons from '@element-plus/icons-vue'
 
@@ -7,16 +7,23 @@ import * as ElementPlusIcons from '@element-plus/icons-vue'
  * 图标选择器：v-model 绑定图标名（如 'Tickets'），
  * 弹层内提供搜索与 @element-plus/icons-vue 图标网格。
  */
-const props = defineProps({
-  modelValue: { type: String, default: '' },
-  disabled: { type: Boolean, default: false },
+interface Props {
+  modelValue?: string
+  disabled?: boolean
+}
+
+const props = withDefaults(defineProps<Props>(), {
+  modelValue: '',
+  disabled: false,
 })
 
-const emit = defineEmits(['update:modelValue'])
+const emit = defineEmits<{
+  'update:modelValue': [value: string]
+}>()
 const { t } = useI18n()
 
-const visible = ref(false)
-const keyword = ref('')
+const visible = ref<boolean>(false)
+const keyword = ref<string>('')
 
 /** 图标库全量列表，名称即后端存储的字符串 */
 const allIcons = Object.entries(ElementPlusIcons).map(([name, component]) => ({
@@ -30,15 +37,17 @@ const filteredIcons = computed(() => {
   return allIcons.filter((icon) => icon.name.toLowerCase().includes(text))
 })
 
-const currentIcon = computed(() => ElementPlusIcons[props.modelValue])
+const currentIcon = computed<Component | undefined>(
+  () => (ElementPlusIcons as Record<string, Component>)[props.modelValue],
+)
 
-function select(name) {
+function select(name: string): void {
   emit('update:modelValue', name)
   visible.value = false
   keyword.value = ''
 }
 
-function clear() {
+function clear(): void {
   emit('update:modelValue', '')
   visible.value = false
   keyword.value = ''

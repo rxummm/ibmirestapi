@@ -1,4 +1,4 @@
-<script setup>
+<script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
@@ -11,20 +11,20 @@ const auth = useAuthStore()
 const tagsStore = useTagsStore()
 const router = useRouter()
 
-const now = ref(Date.now())
-let timer = null
+const now = ref<number>(Date.now())
+let timer: ReturnType<typeof setInterval> | null = null
 
-const remainingMs = computed(() => Math.max(0, auth.expiresAt - now.value))
-const remainingText = computed(() => {
+const remainingMs = computed<number>(() => Math.max(0, auth.expiresAt - now.value))
+const remainingText = computed<string>(() => {
   const totalSeconds = Math.floor(remainingMs.value / 1000)
   const minutes = String(Math.floor(totalSeconds / 60)).padStart(2, '0')
   const seconds = String(totalSeconds % 60).padStart(2, '0')
   return `${minutes}:${seconds}`
 })
-const isWarning = computed(() => remainingMs.value <= 60_000)
+const isWarning = computed<boolean>(() => remainingMs.value <= 60_000)
 
 /** 会话到期：清理认证与标签页，回到登录页并提示。 */
-function expire() {
+function expire(): void {
   stop()
   auth.clear()
   tagsStore.clear()
@@ -32,14 +32,14 @@ function expire() {
   router.replace({ name: 'login' })
 }
 
-function tick() {
+function tick(): void {
   now.value = Date.now()
   if (auth.expiresAt && now.value >= auth.expiresAt) {
     expire()
   }
 }
 
-function stop() {
+function stop(): void {
   if (timer) {
     clearInterval(timer)
     timer = null

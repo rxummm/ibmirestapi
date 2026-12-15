@@ -1,7 +1,7 @@
-<script setup>
+<script setup lang="ts">
 import { computed, reactive, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { ElMessage } from 'element-plus'
+import { ElMessage, type FormInstance } from 'element-plus'
 import { useAuthStore } from '../../stores/auth'
 import { resetPassword } from '../../api/servers'
 import ServerSelect from '../../components/ServerSelect.vue'
@@ -9,8 +9,8 @@ import ServerSelect from '../../components/ServerSelect.vue'
 const { t } = useI18n()
 const auth = useAuthStore()
 
-const formRef = ref()
-const submitting = ref(false)
+const formRef = ref<FormInstance>()
+const submitting = ref<boolean>(false)
 
 // 管理 token 覆盖所有已注册服务器，这里只展示 token 允许的服务器。
 const serverOptions = computed(() => auth.servers.map((serverId) => ({ serverId })))
@@ -36,7 +36,7 @@ const rules = computed(() => ({
     { required: true, message: t('validation.confirmPasswordRequired'), trigger: 'blur' },
     {
       trigger: ['blur', 'change'],
-      validator: (rule, value, callback) => {
+      validator: (_rule: unknown, value: unknown, callback: (error?: Error) => void) => {
         if (value !== form.newPassword) {
           callback(new Error(t('validation.passwordMismatch')))
           return
@@ -48,7 +48,7 @@ const rules = computed(() => ({
   reason: [{ required: true, message: t('validation.reasonRequired'), trigger: 'blur' }],
 }))
 
-async function handleSubmit() {
+async function handleSubmit(): Promise<void> {
   if (!formRef.value) return
   const valid = await formRef.value.validate().catch(() => false)
   if (!valid) return
@@ -61,7 +61,15 @@ async function handleSubmit() {
       reason: form.reason.trim(),
       forceChangeAtNextLogin: form.forceChangeAtNextLogin,
     })
-    ElMessage.success(res?.data?.message || t('password.resetSuccess'))
+    const data =
+      res !== null && typeof res === 'object'
+        ? (res as { data?: { message?: unknown } }).data
+        : undefined
+    ElMessage.success(
+      typeof data?.message === 'string' && data.message
+        ? data.message
+        : t('password.resetSuccess'),
+    )
     formRef.value.resetFields()
   } catch {
     // 错误提示由 Axios 拦截器统一展示后端 message
@@ -70,7 +78,7 @@ async function handleSubmit() {
   }
 }
 
-function handleReset() {
+function handleReset(): void {
   formRef.value?.resetFields()
 }
 </script>

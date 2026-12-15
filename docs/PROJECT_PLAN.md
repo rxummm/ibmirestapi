@@ -642,6 +642,27 @@ ibmiops 前端 ──> ibmiops 后端 ──┐
 - 告警规则
 - MCP 交互式 OAuth
 
+### 硬编码与数据治理（已完成，mock 账号除外）
+
+- [x] **节假日数据迁到后端**：控制库 `HOLIDAY` 表 + 2026 种子数据，`GET /api/v1/calendar/holidays` 与管理接口；门户经 BFF 读取，静态表和 `chinese-days` 已删除。
+- [x] **周视图基准日期**：改为由目标日期计算当周周一。
+- [x] **状态枚举去重**：统一使用 `constants/dict.ts`。
+- [x] **每页条数常量**：抽出 `constants/pagination.ts`。
+- [x] **后端表名硬编码**：`app.tables.*` + `DynamicTableNameInnerInterceptor`。
+- [x] **写权限集合硬编码**：`MENU.REQUIRES_WRITE_GROUP` 元数据化，删除 `WRITE_PERMISSIONS`。
+- [x] **主题色板**：移入 `theme.css` 作为 token。
+- [ ] **mock 账号/默认 secret**：已在生产清单中，上线前删除。
+- [x] **IBM i 用户组**：`GroupResolver`（mock 配置 / jt400 主组+补充组，失败回退配置）。
+
+### 后续技术项（迁移完成后处理）
+
+- [ ] **MyBatis XML mapper**：如果后续出现复杂 SQL（多表连接、报表），改用 XML mapper；目前全部是 BaseMapper + QueryWrapper 与 JdbcTemplate。
+- [ ] **导出全部 SQL 语句清单**：先生成 `docs/SQL_CATALOG.md`，建议方案：
+  1. 测试期挂一个 MyBatis 拦截器 + JdbcTemplate 数据源代理（或 p6spy），把实际执行的 SQL 收集到文件；
+  2. 跑全量测试后去重（去掉参数值，保留 `?` 占位），按来源（Mapper / 控制库 / 通用查询）分组；
+  3. DDL 单独从 `db/control/V*.sql`、`mock/*.sql` 汇总；
+  4. MyBatis-Plus 自动生成的 CRUD 无法静态枚举，按 Mapper/实体记录其生成规则（如 `selectById` → `SELECT ... FROM ORDERLIB.ORDERS WHERE ORDER_ID=?`）。
+
 ### 不建议现在做
 
 - **角色（Role）体系**：组 + 授权表已够用，再加角色会多一份成员关系。

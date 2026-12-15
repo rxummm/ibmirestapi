@@ -1,4 +1,4 @@
-<script setup>
+<script setup lang="ts">
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 
@@ -6,14 +6,18 @@ import { useI18n } from 'vue-i18n'
  * 时间文本：按当前界面语言格式化 ISO / 日期字符串。
  * 空值显示 '-'，无法解析的值原样返回，避免页面出现 Invalid Date。
  */
-const props = defineProps({
+interface Props {
   /** ISO 字符串、日期字符串、毫秒/秒时间戳 */
-  value: { type: [String, Number, Date], default: '' },
+  value?: string | number | Date | null
+}
+
+const props = withDefaults(defineProps<Props>(), {
+  value: '',
 })
 
 const { locale } = useI18n()
 
-function toDate(raw) {
+function toDate(raw: string | number | Date): Date {
   if (raw instanceof Date) return raw
 
   // 纯数字按时间戳处理：小于 1e12 视为秒级（JWT / Instant 常见）
@@ -25,7 +29,7 @@ function toDate(raw) {
   return new Date(raw)
 }
 
-const text = computed(() => {
+const text = computed<string>(() => {
   const raw = props.value
   if (raw === null || raw === undefined || raw === '') return '-'
 

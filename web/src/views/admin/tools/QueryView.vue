@@ -1,4 +1,4 @@
-<script setup>
+<script setup lang="ts">
 import TableBrowser from '../../../components/tools/TableBrowser.vue'
 
 defineOptions({ name: 'tools-query' })

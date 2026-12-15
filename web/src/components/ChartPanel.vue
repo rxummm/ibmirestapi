@@ -1,6 +1,7 @@
-<script setup>
+<script setup lang="ts">
 import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import * as echarts from 'echarts/core'
+import type { EChartsOption } from 'echarts'
 import { BarChart, PieChart } from 'echarts/charts'
 import { GridComponent, LegendComponent, TooltipComponent } from 'echarts/components'
 import { CanvasRenderer } from 'echarts/renderers'
@@ -18,26 +19,31 @@ echarts.use([
  * ECharts 容器：只负责初始化、尺寸自适应、option 更新与销毁。
  * option 由页面构造，颜色一律取自 theme.css 的 CSS 变量。
  */
-const props = defineProps({
+interface Props {
   /** ECharts option */
-  option: { type: Object, required: true },
+  option: EChartsOption
   /** 容器高度，如 '320px' */
-  height: { type: String, default: '320px' },
+  height?: string
   /** 无数据时显示空状态而不是空图表 */
-  empty: { type: Boolean, default: false },
+  empty?: boolean
+}
+
+const props = withDefaults(defineProps<Props>(), {
+  height: '320px',
+  empty: false,
 })
 
-const chartRef = ref(null)
-let chart = null
-let observer = null
+const chartRef = ref<HTMLDivElement | null>(null)
+let chart: ReturnType<typeof echarts.init> | null = null
+let observer: ResizeObserver | null = null
 
-function render() {
+function render(): void {
   if (props.empty || !chartRef.value) return
   if (!chart) chart = echarts.init(chartRef.value)
   chart.setOption(props.option, true)
 }
 
-function resize() {
+function resize(): void {
   chart?.resize()
 }
 
@@ -57,7 +63,7 @@ watch(
 
 watch(
   () => props.empty,
-  (isEmpty) => {
+  (isEmpty: boolean) => {
     if (!isEmpty) nextTick(render)
   },
 )

@@ -1,10 +1,10 @@
-<script setup>
-import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+<script setup lang="ts">
+import { nextTick, onBeforeUnmount, onMounted, ref, watch, type Component } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
 import { CircleClose, Close, Refresh, Remove } from '@element-plus/icons-vue'
-import { useTagsStore } from '../stores/tags'
+import { useTagsStore, type VisitedView } from '../stores/tags'
 import { MENU_ICONS } from '../constants/menuIcons'
 
 const route = useRoute()
@@ -13,17 +13,17 @@ const tagsStore = useTagsStore()
 const { t, te } = useI18n()
 
 /* ---------------- 图标：路由 meta.icon 存字符串，持久化后才不会丢 ---------------- */
-function iconOf(tag) {
+function iconOf(tag: VisitedView): Component | null {
   return tag.icon ? MENU_ICONS[tag.icon] : null
 }
 
-function resolveTitle(tag) {
+function resolveTitle(tag: VisitedView): string {
   const key = tag.titleKey
   return key && te(key) ? t(key) : tag.title || key || ''
 }
 
 /* ---------------- 新增标签 ---------------- */
-function addTag() {
+function addTag(): void {
   if (!route.name || route.meta?.hideTags || !route.meta?.titleKey) return
   tagsStore.addView({
     path: route.path,
@@ -36,7 +36,7 @@ function addTag() {
 }
 
 /** 用当前路由表对账持久化标签（路由已删除的标签会被丢弃） */
-function resolveMeta(path) {
+function resolveMeta(path: string): { titleKey?: string; cacheName?: string } | null {
   const found = router.getRoutes().find((item) => item.path === path)
   if (!found) return null
   return {
@@ -46,9 +46,9 @@ function resolveMeta(path) {
 }
 
 /* ---------------- 刷新反馈 ---------------- */
-const flashingPath = ref('')
-let flashTimer
-function flashTag(path) {
+const flashingPath = ref<string>('')
+let flashTimer: ReturnType<typeof setTimeout> | undefined
+function flashTag(path: string): void {
   flashingPath.value = path
   if (flashTimer) window.clearTimeout(flashTimer)
   flashTimer = window.setTimeout(() => {
@@ -57,9 +57,9 @@ function flashTag(path) {
 }
 
 /* ---------------- 点击 / 关闭 ---------------- */
-const isActive = (path) => route.path === path
+const isActive = (path: string): boolean => route.path === path
 
-function handleTagClick(tag) {
+function handleTagClick(tag: VisitedView): void {
   if (isActive(tag.path)) {
     flashTag(tag.path)
     tagsStore.refreshView(tag)
@@ -68,47 +68,47 @@ function handleTagClick(tag) {
   }
 }
 
-function onMiddleClick(tag, event) {
+function onMiddleClick(tag: VisitedView, event: MouseEvent): void {
   if (event.button === 1) handleClose(tag)
 }
 
-function handleClose(tag) {
+function handleClose(tag: VisitedView): void {
   if (tagsStore.isAffix(tag)) return
   const next = tagsStore.closeView(tag)
   if (next && isActive(tag.path)) router.push(next)
 }
 
 /* ---------------- 右键菜单 ---------------- */
-const contextMenuVisible = ref(false)
-const contextMenuLeft = ref(0)
-const contextMenuTop = ref(0)
-const selectedTag = ref({ path: '' })
+const contextMenuVisible = ref<boolean>(false)
+const contextMenuLeft = ref<number>(0)
+const contextMenuTop = ref<number>(0)
+const selectedTag = ref<VisitedView>({ path: '' })
 
-function openContextMenu(event, tag) {
+function openContextMenu(event: MouseEvent, tag: VisitedView): void {
   selectedTag.value = tag
   contextMenuLeft.value = Math.min(event.clientX, window.innerWidth - 168)
   contextMenuTop.value = Math.min(event.clientY, window.innerHeight - 168)
   contextMenuVisible.value = true
 }
-function closeContextMenu() {
+function closeContextMenu(): void {
   contextMenuVisible.value = false
 }
-function handleClickOutside(event) {
-  if (!event.target.closest('.tags-context-menu')) closeContextMenu()
+function handleClickOutside(event: MouseEvent): void {
+  if (!(event.target as HTMLElement | null)?.closest('.tags-context-menu')) closeContextMenu()
 }
 
-function refreshSelected() {
+function refreshSelected(): void {
   flashTag(selectedTag.value.path)
   tagsStore.refreshView(selectedTag.value)
   ElMessage.success(t('tags.refreshDone'))
   closeContextMenu()
 }
 
-function handleRefresh() {
+function handleRefresh(): void {
   refreshSelected()
 }
 
-function handleCloseCurrent() {
+function handleCloseCurrent(): void {
   if (tagsStore.isAffix(selectedTag.value)) {
     ElMessage.warning(t('tags.affixWarning'))
     closeContextMenu()
@@ -119,7 +119,7 @@ function handleCloseCurrent() {
   closeContextMenu()
 }
 
-function handleCloseOthers() {
+function handleCloseOthers(): void {
   const target = selectedTag.value
   tagsStore.closeOthers(target)
   // 当前页若被关掉，跳到被保留的那个标签
@@ -129,7 +129,7 @@ function handleCloseOthers() {
   closeContextMenu()
 }
 
-function handleCloseAll() {
+function handleCloseAll(): void {
   const target = tagsStore.closeAll()
   if (target && target === route.path) {
     flashTag(target)
@@ -141,13 +141,16 @@ function handleCloseAll() {
 }
 
 /* ---------------- 横向滚动 ---------------- */
-const tagsWrapperRef = ref(null)
+const tagsWrapperRef = ref<HTMLElement | null>(null)
 
-function getScrollWrap() {
-  return tagsWrapperRef.value?.closest('.el-scrollbar')?.querySelector('.el-scrollbar__wrap') || null
+function getScrollWrap(): HTMLElement | null {
+  const wrap = tagsWrapperRef.value
+    ?.closest('.el-scrollbar')
+    ?.querySelector('.el-scrollbar__wrap')
+  return wrap instanceof HTMLElement ? wrap : null
 }
 
-function handleWheel(event) {
+function handleWheel(event: WheelEvent): void {
   const wrap = getScrollWrap()
   if (!wrap) return
   const delta = event.deltaY + (event.deltaX || 0)
@@ -160,10 +163,10 @@ function handleWheel(event) {
   event.preventDefault()
 }
 
-function scrollToActiveTag() {
+function scrollToActiveTag(): void {
   const wrap = getScrollWrap()
   const activeEl = tagsWrapperRef.value?.querySelector('.tag-item.active')
-  if (!wrap || !activeEl) return
+  if (!wrap || !(activeEl instanceof HTMLElement)) return
   const wrapRect = wrap.getBoundingClientRect()
   const elRect = activeEl.getBoundingClientRect()
   if (elRect.left < wrapRect.left || elRect.right > wrapRect.right) {

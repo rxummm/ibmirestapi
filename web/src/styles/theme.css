@@ -6,22 +6,48 @@
    - 页面统一引用 --app-* 变量，禁止散落硬编码颜色
    ============================================================ */
 
+/* ---- 主题色板：名称 → 色值（useTheme 只负责名称，色值全部在这里） ---- */
+:root {
+  --theme-color-default: #409eff;
+  --theme-color-green: #67c23a;
+  --theme-color-purple: #9c27b0;
+  --theme-color-orange: #e6a23c;
+  --theme-color-cyan: #00bcd4;
+}
+
 /* ---- 主题色（默认蓝，随 data-theme 变化） ---- */
 :root,
 html[data-theme='default'] {
-  --rx-primary: #409eff;
+  --rx-primary: var(--theme-color-default);
 }
 html[data-theme='green'] {
-  --rx-primary: #67c23a;
+  --rx-primary: var(--theme-color-green);
 }
 html[data-theme='purple'] {
-  --rx-primary: #9c27b0;
+  --rx-primary: var(--theme-color-purple);
 }
 html[data-theme='orange'] {
-  --rx-primary: #e6a23c;
+  --rx-primary: var(--theme-color-orange);
 }
 html[data-theme='cyan'] {
-  --rx-primary: #00bcd4;
+  --rx-primary: var(--theme-color-cyan);
+}
+
+/* ---- 主题选择器色点：与 THEME_COLORS 的 name 一一对应 ---- */
+.theme-color-dot--default {
+  background: var(--theme-color-default);
+}
+.theme-color-dot--green {
+  background: var(--theme-color-green);
+}
+.theme-color-dot--purple {
+  background: var(--theme-color-purple);
+}
+.theme-color-dot--orange {
+  background: var(--theme-color-orange);
+}
+.theme-color-dot--cyan {
+  background: var(--theme-color-cyan);
 }
 
 /* ---- 语义变量 + Element Plus 主色映射：亮色 ---- */

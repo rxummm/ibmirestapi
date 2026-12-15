@@ -11,7 +11,7 @@ import java.time.LocalDateTime;
 import java.util.Set;
 
 @Data
-@TableName("ORDERLIB.ORDERS")
+@TableName("ORDERS")
 public class Order {
 
     /** Status values accepted by the write and import paths. */

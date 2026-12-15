@@ -1,4 +1,4 @@
-<script setup>
+<script setup lang="ts">
 // 内容区不再显示页面大标题（面包屑已表达当前位置），
 // 这里只保留操作按钮插槽；没有操作时整个头部不渲染。
 </script>

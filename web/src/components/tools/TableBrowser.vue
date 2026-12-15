@@ -1,4 +1,4 @@
-<script setup>
+<script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Refresh } from '@element-plus/icons-vue'
@@ -9,7 +9,7 @@ import {
   fetchToolServers,
 } from '../../api/tools'
 import { isCanceled } from '../../utils/request'
-import { filterRows, normalizeTablePayload } from '../../utils/tools'
+import { filterRows, normalizeTablePayload, type ColumnDef } from '../../utils/tools'
 import { useToolsPager } from '../../composables/useToolsPager'
 import ServerSelect from '../ServerSelect.vue'
 import QueryBar from '../QueryBar.vue'
@@ -22,54 +22,73 @@ import RxSkeleton from '../RxSkeleton.vue'
  * 服务器 → 库 → 表三级选择，分页加载表数据。
  * filterable 为 true 时额外提供“在当前结果中筛选”的快速筛选。
  */
-const props = defineProps({
+interface Props {
   /** 是否显示对已加载数据的前端快速筛选 */
-  filterable: { type: Boolean, default: false },
+  filterable?: boolean
   /** DataTable 本地偏好（列宽 / 行密度）的命名空间 */
-  storageKey: { type: String, default: '' },
+  storageKey?: string
+}
+
+const props = withDefaults(defineProps<Props>(), {
+  filterable: false,
+  storageKey: '',
 })
 
 const { t } = useI18n()
 
 /* ---------------- 服务器 ---------------- */
-const servers = ref([])
-const serversLoading = ref(false)
-const serversError = ref('')
-const serverId = ref('')
+/** ServerSelect 只读取 serverId / description，后端行是动态列名（无运行时转换）。 */
+interface ServerOptionView {
+  serverId: string
+  description?: string
+}
+
+const servers = ref<ServerOptionView[]>([])
+const serversLoading = ref<boolean>(false)
+const serversError = ref<string>('')
+const serverId = ref<string>('')
 
 /* ---------------- 库 / 表 ---------------- */
-const libraries = ref([])
-const tables = ref([])
-const libraryId = ref('')
-const tableId = ref('')
-const loadingLibraries = ref(false)
-const loadingTables = ref(false)
-const librariesError = ref('')
-const tablesError = ref('')
+const libraries = ref<string[]>([])
+const tables = ref<string[]>([])
+const libraryId = ref<string>('')
+const tableId = ref<string>('')
+const loadingLibraries = ref<boolean>(false)
+const loadingTables = ref<boolean>(false)
+const librariesError = ref<string>('')
+const tablesError = ref<string>('')
 
 /* ---------------- 结果 ---------------- */
-const result = reactive({ columns: [], rows: [], totalElements: 0 })
-const loadingData = ref(false)
-const dataError = ref('')
-const queried = ref(false)
-const keyword = ref('')
+const result = reactive<{
+  columns: ColumnDef[]
+  rows: Record<string, unknown>[]
+  totalElements: number
+}>({ columns: [], rows: [], totalElements: 0 })
+const loadingData = ref<boolean>(false)
+const dataError = ref<string>('')
+const queried = ref<boolean>(false)
+const keyword = ref<string>('')
 
 const { page, size, reset, setPage, setSize } = useToolsPager()
 
-const hasSelection = computed(() => Boolean(serverId.value && libraryId.value && tableId.value))
-const visibleRows = computed(() =>
+const hasSelection = computed<boolean>(
+  () => Boolean(serverId.value && libraryId.value && tableId.value),
+)
+const visibleRows = computed<Record<string, unknown>[]>(() =>
   props.filterable ? filterRows(result.rows, keyword.value) : result.rows,
 )
 // 首次加载显示骨架屏；翻页等已有数据时交给 DataTable 自己的 loading。
-const skeletonLoading = computed(() => loadingData.value && result.rows.length === 0)
+const skeletonLoading = computed<boolean>(
+  () => loadingData.value && result.rows.length === 0,
+)
 
 /* ---------------- 请求取消：切换选择时丢弃旧响应 ---------------- */
-let serversController = null
-let librariesController = null
-let tablesController = null
-let dataController = null
+let serversController: AbortController | null = null
+let librariesController: AbortController | null = null
+let tablesController: AbortController | null = null
+let dataController: AbortController | null = null
 
-function abortAll() {
+function abortAll(): void {
   serversController?.abort()
   librariesController?.abort()
   tablesController?.abort()
@@ -82,7 +101,7 @@ function abortAll() {
 
 onBeforeUnmount(abortAll)
 
-function resetResult() {
+function resetResult(): void {
   result.columns = []
   result.rows = []
   result.totalElements = 0
@@ -91,7 +110,7 @@ function resetResult() {
 }
 
 /* ---------------- 加载 ---------------- */
-async function loadServers() {
+async function loadServers(): Promise<void> {
   serversController?.abort()
   const controller = new AbortController()
   serversController = controller
@@ -101,7 +120,13 @@ async function loadServers() {
   try {
     const data = await fetchToolServers({ signal: controller.signal })
     if (controller.signal.aborted) return
-    servers.value = Array.isArray(data) ? data : []
+    // 动态行归一化成 ServerSelect 需要的字段（后端契约保证 serverId 存在）。
+    servers.value = Array.isArray(data)
+      ? data.map((row) => ({
+          serverId: String(row.serverId ?? ''),
+          description: typeof row.description === 'string' ? row.description : undefined,
+        }))
+      : []
   } catch (error) {
     if (isCanceled(error) || controller.signal.aborted) return
     servers.value = []
@@ -114,7 +139,7 @@ async function loadServers() {
   }
 }
 
-async function loadLibraries(id) {
+async function loadLibraries(id: string): Promise<void> {
   librariesController?.abort()
   const controller = new AbortController()
   librariesController = controller
@@ -137,7 +162,7 @@ async function loadLibraries(id) {
   }
 }
 
-async function loadTables(library) {
+async function loadTables(library: string): Promise<void> {
   const server = serverId.value
   if (!server || !library) {
     tables.value = []
@@ -172,7 +197,7 @@ async function loadTables(library) {
   }
 }
 
-async function loadData() {
+async function loadData(): Promise<void> {
   if (!hasSelection.value) return
 
   dataController?.abort()
@@ -217,7 +242,7 @@ async function loadData() {
 }
 
 /* ---------------- 选择变化：清空下游并重置分页 ---------------- */
-watch(serverId, async (id) => {
+watch(serverId, async (id: string) => {
   libraryId.value = ''
   tableId.value = ''
   libraries.value = []
@@ -230,7 +255,7 @@ watch(serverId, async (id) => {
   if (id) await loadLibraries(id)
 })
 
-watch(libraryId, async (id) => {
+watch(libraryId, async (id: string) => {
   tableId.value = ''
   tables.value = []
   tablesError.value = ''
@@ -240,7 +265,7 @@ watch(libraryId, async (id) => {
   if (id) await loadTables(id)
 })
 
-watch(tableId, async (id) => {
+watch(tableId, async (id: string) => {
   keyword.value = ''
   reset()
   resetResult()
@@ -248,28 +273,28 @@ watch(tableId, async (id) => {
 })
 
 /* ---------------- 分页 / 刷新 / 快速筛选 ---------------- */
-function handlePageChange(value) {
+function handlePageChange(value: number): void {
   setPage(value)
   loadData()
 }
 
-function handleSizeChange(value) {
+function handleSizeChange(value: number): void {
   setSize(value)
   loadData()
 }
 
-function handleRefresh() {
+function handleRefresh(): Promise<void> | undefined {
   if (!serverId.value) return loadServers()
   if (!libraryId.value) return loadLibraries(serverId.value)
   if (!tableId.value) return loadTables(libraryId.value)
   return loadData()
 }
 
-function handleFilterSearch() {
+function handleFilterSearch(): void {
   keyword.value = keyword.value.trim()
 }
 
-function handleFilterReset() {
+function handleFilterReset(): void {
   keyword.value = ''
 }
 

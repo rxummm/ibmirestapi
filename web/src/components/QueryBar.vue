@@ -1,4 +1,4 @@
-<script setup>
+<script setup lang="ts">
 import { useI18n } from 'vue-i18n'
 import { RefreshLeft, Search } from '@element-plus/icons-vue'
 
@@ -8,14 +8,23 @@ import { RefreshLeft, Search } from '@element-plus/icons-vue'
  * - 默认插槽：额外筛选控件（下拉、日期、第二个输入框等）
  * - #right 插槽：右侧内容（导出、刷新等操作）
  */
-defineProps({
+interface Props {
   /** 关键字，支持 v-model */
-  modelValue: { type: [String, Number], default: '' },
+  modelValue?: string | number
   /** 关键字输入框占位符，同时作为 aria-label */
-  placeholder: { type: String, default: '' },
+  placeholder?: string
+}
+
+withDefaults(defineProps<Props>(), {
+  modelValue: '',
+  placeholder: '',
 })
 
-const emit = defineEmits(['update:modelValue', 'search', 'reset'])
+const emit = defineEmits<{
+  'update:modelValue': [value: string]
+  search: []
+  reset: []
+}>()
 
 const { t } = useI18n()
 </script>

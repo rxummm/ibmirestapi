@@ -1,21 +1,25 @@
-<script setup>
+<script setup lang="ts">
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 
-defineProps({
-  code: { type: String, required: true },
-  icon: { type: String, default: 'warning' },
-  descriptionKey: { type: String, required: true },
+interface Props {
+  code: string
+  icon?: 'success' | 'warning' | 'info' | 'error'
+  descriptionKey: string
+}
+
+withDefaults(defineProps<Props>(), {
+  icon: 'warning',
 })
 
 const { t } = useI18n()
 const router = useRouter()
 
-function goHome() {
+function goHome(): void {
   router.push('/')
 }
 
-function goBack() {
+function goBack(): void {
   if (window.history.state?.back) router.back()
   else goHome()
 }

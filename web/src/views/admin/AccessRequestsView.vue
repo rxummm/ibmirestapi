@@ -1,4 +1,4 @@
-<script setup>
+<script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
@@ -8,6 +8,8 @@ import {
   fetchAccessRequests,
   rejectAccessRequest,
 } from '../../api/access'
+import type { ApiRow } from '../../types/api'
+import type { StatusTagMap, TableColumn } from '../../types/ui'
 import DataTable from '../../components/DataTable.vue'
 import StatusTag from '../../components/StatusTag.vue'
 import TimeText from '../../components/TimeText.vue'
@@ -16,15 +18,16 @@ import {
   approverScopeOf,
   summarizeApproverScopes,
 } from '../../utils/approverScope'
+import { responseErrorMessage, responseStatus } from '../../utils/error'
 
 defineOptions({ name: 'access-requests' })
 
 const { t } = useI18n()
 
 /* ---------------- 待审批列表 ---------------- */
-const requests = ref([])
-const loading = ref(false)
-const error = ref('')
+const requests = ref<ApiRow[]>([])
+const loading = ref<boolean>(false)
+const error = ref<string>('')
 
 async function loadRequests() {
   loading.value = true
@@ -40,7 +43,7 @@ async function loadRequests() {
 }
 
 /* ---------------- 审批范围（PRIMARY=业务审批 / FALLBACK=IT 兜底 / OTHER=其他） ---------------- */
-const SCOPE_LABEL_KEYS = {
+const SCOPE_LABEL_KEYS: Record<string, string> = {
   ALL: 'accessRequests.scopeFilter.all',
   PRIMARY: 'accessRequests.approverScope.PRIMARY',
   FALLBACK: 'accessRequests.approverScope.FALLBACK',
@@ -48,24 +51,24 @@ const SCOPE_LABEL_KEYS = {
 }
 
 /** 列表按范围分组时的显示顺序。 */
-const SCOPE_ORDER = { PRIMARY: 0, FALLBACK: 1, OTHER: 2 }
+const SCOPE_ORDER: Record<string, number> = { PRIMARY: 0, FALLBACK: 1, OTHER: 2 }
 
-const approverScopeMap = {
+const approverScopeMap: StatusTagMap = {
   PRIMARY: { labelKey: 'accessRequests.approverScope.PRIMARY', type: 'primary' },
   FALLBACK: { labelKey: 'accessRequests.approverScope.FALLBACK', type: 'warning' },
   OTHER: { labelKey: 'accessRequests.approverScope.OTHER', type: 'info' },
 }
 
-const scopeFilter = ref('ALL')
-const scopeFilterOptions = ['ALL', ...APPROVER_SCOPES]
+const scopeFilter = ref<string>('ALL')
+const scopeFilterOptions: string[] = ['ALL', ...APPROVER_SCOPES]
 const scopeCounts = computed(() => summarizeApproverScopes(requests.value))
 
-function scopeLabel(scope) {
+function scopeLabel(scope: string): string {
   const key = SCOPE_LABEL_KEYS[scope]
   return key ? t(key) : String(scope)
 }
 
-function scopeCount(scope) {
+function scopeCount(scope: string): number {
   return scope === 'ALL' ? requests.value.length : scopeCounts.value[scope] || 0
 }
 
@@ -81,16 +84,16 @@ const filteredRequests = computed(() => {
 })
 
 /* ---------------- 批准 / 拒绝（确认框 + 备注） ---------------- */
-const decisionVisible = ref(false)
+const decisionVisible = ref<boolean>(false)
 /** 'approve' | 'reject' */
-const decision = ref('approve')
-const decisionRow = ref(null)
-const note = ref('')
-const deciding = ref(false)
-const decidingId = ref(null)
+const decision = ref<'approve' | 'reject'>('approve')
+const decisionRow = ref<ApiRow | null>(null)
+const note = ref<string>('')
+const deciding = ref<boolean>(false)
+const decidingId = ref<string | number | null>(null)
 /** 决策失败时在对话框内保留的后端说明（全局提示之外）。 */
-const decisionError = ref('')
-const decisionErrorHint = ref('')
+const decisionError = ref<string>('')
+const decisionErrorHint = ref<string>('')
 
 const decisionTitle = computed(() =>
   decision.value === 'approve'
@@ -108,18 +111,18 @@ const decisionConfirmText = computed(() => {
 })
 
 /* ---------------- 申请类型（GRANT=授权 / REVOKE=取消） ---------------- */
-function requestTypeCode(row) {
+function requestTypeCode(row: ApiRow | null | undefined): string {
   return String(row?.REQUEST_TYPE || '').toUpperCase()
 }
 
-function requestTypeLabel(row) {
+function requestTypeLabel(row: ApiRow): string {
   const code = requestTypeCode(row)
   if (code === 'GRANT') return t('accessRequests.requestType.grant')
   if (code === 'REVOKE') return t('accessRequests.requestType.revoke')
   return '-'
 }
 
-function requestTypeTag(row) {
+function requestTypeTag(row: ApiRow): string {
   const code = requestTypeCode(row)
   if (code === 'REVOKE') return 'danger'
   if (code === 'GRANT') return 'success'
@@ -127,13 +130,13 @@ function requestTypeTag(row) {
 }
 
 /* 类型列统一走 StatusTag，文案与颜色保持与原标签一致 */
-const requestTypeMap = {
+const requestTypeMap: StatusTagMap = {
   GRANT: { labelKey: 'accessRequests.requestType.grant', type: 'success' },
   REVOKE: { labelKey: 'accessRequests.requestType.revoke', type: 'danger' },
 }
 
 /* DataTable 列定义；label 写 i18n key，由组件内部翻译 */
-const columns = [
+const columns: TableColumn[] = [
   { key: 'USERNAME', label: 'accessRequests.columns.username', minWidth: 140 },
   { key: 'REQUEST_TYPE', label: 'accessRequests.columns.requestType', width: 100 },
   {
@@ -170,7 +173,7 @@ const columns = [
 
 const decidingIsRevoke = computed(() => requestTypeCode(decisionRow.value) === 'REVOKE')
 
-function openDecision(row, action) {
+function openDecision(row: ApiRow, action: 'approve' | 'reject'): void {
   decisionRow.value = row
   decision.value = action
   note.value = ''
@@ -179,28 +182,31 @@ function openDecision(row, action) {
   decisionVisible.value = true
 }
 
-async function submitDecision() {
+async function submitDecision(): Promise<void> {
   const row = decisionRow.value
   if (!row) return
 
+  const requestId = row.ID
+  if (typeof requestId !== 'string' && typeof requestId !== 'number') return
+
   deciding.value = true
-  decidingId.value = row.ID
+  decidingId.value = requestId
   try {
     const trimmed = note.value.trim()
     if (decision.value === 'approve') {
-      await approveAccessRequest(row.ID, trimmed)
+      await approveAccessRequest(requestId, trimmed)
       ElMessage.success(t('accessRequests.approveSuccess'))
     } else {
-      await rejectAccessRequest(row.ID, trimmed)
+      await rejectAccessRequest(requestId, trimmed)
       ElMessage.success(t('accessRequests.rejectSuccess'))
     }
     decisionVisible.value = false
     await loadRequests()
-  } catch (error) {
+  } catch (error: unknown) {
     // 全局提示由 Axios 拦截器统一展示；对话框内再保留一份说明，
     // 特别是冷却期（400）拒绝时后端 message 会给出剩余天数。
-    const status = error?.response?.status
-    decisionError.value = error?.response?.data?.message || t('accessRequests.decisionFailed')
+    const status = responseStatus(error)
+    decisionError.value = responseErrorMessage(error) || t('accessRequests.decisionFailed')
     decisionErrorHint.value = status === 400 ? t('accessRequests.cooldownHint') : ''
   } finally {
     deciding.value = false

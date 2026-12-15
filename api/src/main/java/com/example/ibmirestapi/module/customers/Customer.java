@@ -9,7 +9,7 @@ import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
 @Data
-@TableName("CUSTLIB.CUSTOMERS")
+@TableName("CUSTOMERS")
 public class Customer {
 
     @TableId("CUSTOMER_ID")

@@ -1,8 +1,8 @@
-<script setup>
+<script setup lang="ts">
 import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { ElMessage, ElMessageBox, type FormInstance } from 'element-plus'
 import { Plus, Refresh } from '@element-plus/icons-vue'
 import {
   createClient,
@@ -12,6 +12,8 @@ import {
   updateClient,
 } from '../../api/clients'
 import { fetchServers } from '../../api/servers'
+import type { ApiRow } from '../../types/api'
+import type { StatusTagMap, TableColumn } from '../../types/ui'
 import { copyText } from '../../utils/clipboard'
 import DataTable from '../../components/DataTable.vue'
 import StatusTag from '../../components/StatusTag.vue'
@@ -23,10 +25,12 @@ const { t } = useI18n()
 const route = useRoute()
 
 /* ---------------- 客户端列表 ---------------- */
-const clients = ref([])
-const loading = ref(false)
-const error = ref('')
-const keyword = ref(typeof route.query.keyword === 'string' ? route.query.keyword : '')
+const clients = ref<ApiRow[]>([])
+const loading = ref<boolean>(false)
+const error = ref<string>('')
+const keyword = ref<string>(
+  typeof route.query.keyword === 'string' ? route.query.keyword : '',
+)
 
 const filteredClients = computed(() => {
   const text = keyword.value.trim().toLowerCase()
@@ -35,8 +39,8 @@ const filteredClients = computed(() => {
     [
       row.clientId,
       row.enabled === false ? 'disabled' : 'enabled',
-      ...(row.scopes || []),
-      ...(row.servers || []),
+      ...(Array.isArray(row.scopes) ? row.scopes : []),
+      ...(Array.isArray(row.servers) ? row.servers : []),
     ]
       .filter(Boolean)
       .some((value) => String(value).toLowerCase().includes(text)),
@@ -52,9 +56,9 @@ watch(
 )
 
 /* ---------------- 服务器选项 ---------------- */
-const serverOptions = ref([])
-const serversLoading = ref(false)
-const serversError = ref('')
+const serverOptions = ref<ApiRow[]>([])
+const serversLoading = ref<boolean>(false)
+const serversError = ref<string>('')
 
 const serverSelectOptions = computed(() =>
   serverOptions.value
@@ -68,15 +72,15 @@ const serverSelectOptions = computed(() =>
 )
 
 /* ---------------- 新建 / 编辑对话框 ---------------- */
-const dialogVisible = ref(false)
-const editing = ref(false)
-const submitting = ref(false)
-const formRef = ref()
+const dialogVisible = ref<boolean>(false)
+const editing = ref<boolean>(false)
+const submitting = ref<boolean>(false)
+const formRef = ref<FormInstance>()
 
 const form = reactive({
   clientId: '',
-  scopes: [],
-  servers: [],
+  scopes: [] as string[],
+  servers: [] as string[],
   enabled: true,
 })
 
@@ -95,26 +99,27 @@ const rules = computed(() => ({
 }))
 
 /* ---------------- 明文密钥结果对话框（仅显示一次） ---------------- */
-const secretVisible = ref(false)
-const secretResult = ref({ clientId: '', secret: '' })
-const copying = ref(false)
+const secretVisible = ref<boolean>(false)
+const secretResult = ref<{ clientId: string; secret: string }>({ clientId: '', secret: '' })
+const copying = ref<boolean>(false)
 
 /* ---------------- 行内操作 loading ---------------- */
-const rotatingId = ref('')
-const disablingId = ref('')
+const rotatingId = ref<string>('')
+const disablingId = ref<string>('')
 
-function enabledOf(row) {
-  return row?.enabled !== false
+function enabledOf(row: unknown): boolean {
+  const record = row !== null && typeof row === 'object' ? (row as Record<string, unknown>) : {}
+  return record.enabled !== false
 }
 
 /* 状态列：enabledOf 的结果映射到统一的 StatusTag */
-const clientStatusMap = {
+const clientStatusMap: StatusTagMap = {
   ENABLED: { labelKey: 'clients.enabled', type: 'success' },
   DISABLED: { labelKey: 'clients.disabled', type: 'info' },
 }
 
 /* DataTable 列定义；label 直接写 i18n key，由组件内部翻译 */
-const columns = [
+const columns: TableColumn[] = [
   { key: 'clientId', label: 'clients.clientId', minWidth: 180 },
   { key: 'status', label: 'clients.status', width: 110 },
   { key: 'secret', label: 'clients.secret', width: 140 },
@@ -123,7 +128,7 @@ const columns = [
   { key: 'actions', label: 'clients.columns.actions', width: 220, fixed: 'right' },
 ]
 
-async function loadClients() {
+async function loadClients(): Promise<void> {
   loading.value = true
   error.value = ''
   try {
@@ -136,7 +141,7 @@ async function loadClients() {
   }
 }
 
-async function loadServers() {
+async function loadServers(): Promise<void> {
   serversLoading.value = true
   serversError.value = ''
   try {
@@ -149,13 +154,13 @@ async function loadServers() {
   }
 }
 
-function refreshAll() {
+function refreshAll(): void {
   loadClients()
   loadServers()
 }
 
 /* ---------------- 新建 / 编辑 ---------------- */
-function openCreate() {
+function openCreate(): void {
   editing.value = false
   draftScope.value = 'clients:create'
   Object.assign(form, { clientId: '', scopes: [], servers: [], enabled: true })
@@ -164,13 +169,13 @@ function openCreate() {
   nextTick(() => formRef.value?.clearValidate())
 }
 
-function openEdit(row) {
+function openEdit(row: ApiRow): void {
   editing.value = true
   draftScope.value = `clients:edit:${row.clientId}`
   Object.assign(form, {
     clientId: row.clientId,
-    scopes: [...(row.scopes || [])],
-    servers: [...(row.servers || [])],
+    scopes: [...(Array.isArray(row.scopes) ? row.scopes.map(String) : [])],
+    servers: [...(Array.isArray(row.servers) ? row.servers.map(String) : [])],
     enabled: enabledOf(row),
   })
   dialogVisible.value = true
@@ -178,7 +183,7 @@ function openEdit(row) {
   nextTick(() => formRef.value?.clearValidate())
 }
 
-function showSecret(result) {
+function showSecret(result: { clientId?: string; secret?: string } | null | undefined): void {
   if (!result?.secret) return
   secretResult.value = {
     clientId: result.clientId || '',
@@ -187,11 +192,11 @@ function showSecret(result) {
   secretVisible.value = true
 }
 
-function clearSecret() {
+function clearSecret(): void {
   secretResult.value = { clientId: '', secret: '' }
 }
 
-async function handleSubmit() {
+async function handleSubmit(): Promise<void> {
   if (submitting.value) return
   const valid = await formRef.value?.validate().catch(() => false)
   if (!valid) return
@@ -208,7 +213,11 @@ async function handleSubmit() {
       dialogVisible.value = false
       await loadClients()
     } else {
-      const result = await createClient({ clientId: form.clientId.trim(), scopes, servers })
+      const result = await createClient({
+        clientId: form.clientId.trim(),
+        scopes,
+        servers,
+      })
       draft.clear()
       dialogVisible.value = false
       showSecret(result)
@@ -222,7 +231,7 @@ async function handleSubmit() {
 }
 
 /* ---------------- 轮换密钥 ---------------- */
-async function handleRotate(row) {
+async function handleRotate(row: ApiRow): Promise<void> {
   try {
     await ElMessageBox.confirm(
       t('clients.rotateConfirm', { client: row.clientId }),
@@ -237,10 +246,11 @@ async function handleRotate(row) {
     return
   }
 
-  rotatingId.value = row.clientId
+  const clientId = String(row.clientId ?? '')
+  rotatingId.value = clientId
   try {
-    const result = await rotateClientSecret(row.clientId)
-    showSecret({ clientId: result?.clientId || row.clientId, secret: result?.secret })
+    const result = await rotateClientSecret(clientId)
+    showSecret({ clientId: result?.clientId || clientId, secret: result?.secret })
     await loadClients()
   } catch {
     // 错误提示由 Axios 拦截器统一展示后端 message
@@ -250,7 +260,7 @@ async function handleRotate(row) {
 }
 
 /* ---------------- 禁用（DELETE 语义） ---------------- */
-async function handleDisable(row) {
+async function handleDisable(row: ApiRow): Promise<void> {
   try {
     await ElMessageBox.confirm(
       t('clients.disableConfirm', { client: row.clientId }),
@@ -265,9 +275,10 @@ async function handleDisable(row) {
     return
   }
 
-  disablingId.value = row.clientId
+  const clientId = String(row.clientId ?? '')
+  disablingId.value = clientId
   try {
-    await disableClient(row.clientId)
+    await disableClient(clientId)
     ElMessage.success(t('clients.disableSuccess'))
     await loadClients()
   } catch {
@@ -278,7 +289,7 @@ async function handleDisable(row) {
 }
 
 /* ---------------- 复制密钥 ---------------- */
-async function handleCopy() {
+async function handleCopy(): Promise<void> {
   copying.value = true
   try {
     await copyText(secretResult.value.secret)

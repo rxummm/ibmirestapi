@@ -1,6 +1,6 @@
-<script setup>
-import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
-import { useRouter } from 'vue-router'
+<script setup lang="ts">
+import { computed, nextTick, onBeforeUnmount, ref, watch, type Component } from 'vue'
+import { useRouter, type RouteLocationRaw } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { Document, Monitor, Right, Search, User } from '@element-plus/icons-vue'
 import { fetchClients } from '../api/clients'
@@ -10,26 +10,65 @@ import { MENU_ICONS } from '../constants/menuIcons'
  * 命令面板（Ctrl+K / Cmd+K）：
  * 搜索页面、服务器、客户端，键盘上下选择、回车跳转、Esc 关闭。
  */
-const props = defineProps({
-  modelValue: { type: Boolean, default: false },
+interface Props {
+  modelValue?: boolean
   /** 当前管理员可管理的服务器 ID 列表 */
-  servers: { type: Array, default: () => [] },
+  servers?: string[]
+}
+
+interface PaletteItem {
+  id: string
+  label: string
+  icon: Component
+  keywords: string[]
+  path: RouteLocationRaw
+}
+
+/** 过滤后重新编号的条目：index 已分配，供上下键使用。 */
+interface IndexedPaletteItem extends PaletteItem {
+  index: number
+}
+
+interface PaletteGroup {
+  key: string
+  titleKey: string
+  items: PaletteItem[]
+}
+
+interface IndexedPaletteGroup {
+  key: string
+  titleKey: string
+  items: IndexedPaletteItem[]
+}
+
+/** 客户端列表接口的宽松行类型（后端字段为大写列名之外的 camelCase）。 */
+interface ClientRow {
+  clientId?: string
+  scopes?: string[]
+  servers?: string[]
+}
+
+const props = withDefaults(defineProps<Props>(), {
+  modelValue: false,
+  servers: () => [],
 })
 
-const emit = defineEmits(['update:modelValue'])
+const emit = defineEmits<{
+  'update:modelValue': [value: boolean]
+}>()
 const router = useRouter()
 const { t } = useI18n()
 
-const inputRef = ref()
-const query = ref('')
-const activeIndex = ref(0)
+const inputRef = ref<HTMLInputElement | null>(null)
+const query = ref<string>('')
+const activeIndex = ref<number>(0)
 
 /* ---------------- 数据来源 ---------------- */
-const clients = ref([])
-let clientsController = null
+const clients = ref<ClientRow[]>([])
+let clientsController: AbortController | null = null
 
-const pageItems = computed(() => {
-  const seen = new Set()
+const pageItems = computed<PaletteItem[]>(() => {
+  const seen = new Set<string>()
   return router
     .getRoutes()
     .filter((item) => {
@@ -42,15 +81,15 @@ const pageItems = computed(() => {
     })
     .map((item) => ({
       id: `page:${item.path}`,
-      label: t(item.meta.titleKey),
-      icon: MENU_ICONS[item.meta.icon] || Document,
-      keywords: [item.path, item.meta.titleKey],
+      label: t(item.meta.titleKey as string),
+      icon: MENU_ICONS[item.meta.icon as string] || Document,
+      keywords: [item.path, item.meta.titleKey as string],
       path: item.path,
     }))
     .sort((a, b) => a.label.localeCompare(b.label))
 })
 
-const serverItems = computed(() =>
+const serverItems = computed<PaletteItem[]>(() =>
   (props.servers || [])
     .filter(Boolean)
     .map((server) => ({
@@ -62,9 +101,9 @@ const serverItems = computed(() =>
     })),
 )
 
-const clientItems = computed(() =>
+const clientItems = computed<PaletteItem[]>(() =>
   clients.value
-    .filter((client) => client?.clientId)
+    .filter((client): client is ClientRow & { clientId: string } => Boolean(client?.clientId))
     .map((client) => ({
       id: `client:${client.clientId}`,
       label: String(client.clientId),
@@ -74,21 +113,21 @@ const clientItems = computed(() =>
     })),
 )
 
-const groups = computed(() => [
+const groups = computed<PaletteGroup[]>(() => [
   { key: 'page', titleKey: 'commandPalette.groups.page', items: pageItems.value },
   { key: 'server', titleKey: 'commandPalette.groups.server', items: serverItems.value },
   { key: 'client', titleKey: 'commandPalette.groups.client', items: clientItems.value },
 ])
 
 /* ---------------- 搜索与键盘选择 ---------------- */
-function matches(item, text) {
+function matches(item: PaletteItem, text: string): boolean {
   if (!text) return true
   const haystack = [item.label, ...(item.keywords || [])].join(' ').toLowerCase()
   return haystack.includes(text)
 }
 
 /** 给过滤后的条目分配跨分组的连续序号，供上下键使用。 */
-const visibleGroups = computed(() => {
+const visibleGroups = computed<IndexedPaletteGroup[]>(() => {
   let index = 0
   return groups.value
     .map((group) => {
@@ -100,33 +139,35 @@ const visibleGroups = computed(() => {
     .filter((group) => group.items.length)
 })
 
-const flatItems = computed(() => visibleGroups.value.flatMap((group) => group.items))
+const flatItems = computed<IndexedPaletteItem[]>(() =>
+  visibleGroups.value.flatMap((group) => group.items),
+)
 
 watch(flatItems, () => {
   activeIndex.value = 0
 })
 
-function move(step) {
+function move(step: number): void {
   const count = flatItems.value.length
   if (!count) return
   activeIndex.value = (activeIndex.value + step + count) % count
 }
 
-function chooseActive() {
+function chooseActive(): void {
   const item = flatItems.value.find((entry) => entry.index === activeIndex.value)
   if (item) select(item)
 }
 
-function select(item) {
+function select(item: PaletteItem): void {
   close()
   router.push(item.path).catch(() => {})
 }
 
-function close() {
+function close(): void {
   emit('update:modelValue', false)
 }
 
-function handleKeydown(event) {
+function handleKeydown(event: KeyboardEvent): void {
   if (event.key === 'ArrowDown') {
     event.preventDefault()
     move(1)
@@ -147,7 +188,7 @@ function handleKeydown(event) {
 }
 
 /* ---------------- 打开时加载客户端 ---------------- */
-async function loadClients() {
+async function loadClients(): Promise<void> {
   if (clients.value.length) return
   clientsController?.abort()
   const controller = new AbortController()
@@ -165,7 +206,7 @@ let previousOverflow = ''
 
 watch(
   () => props.modelValue,
-  async (open) => {
+  async (open: boolean) => {
     if (open) {
       previousOverflow = document.body.style.overflow
       document.body.style.overflow = 'hidden'

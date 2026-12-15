@@ -1,8 +1,8 @@
-<script setup>
+<script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { ElMessage, ElMessageBox, type FormInstance } from 'element-plus'
 import { Plus, Refresh } from '@element-plus/icons-vue'
 import {
   createAdminServer,
@@ -10,6 +10,8 @@ import {
   fetchAdminServers,
   updateAdminServer,
 } from '../../api/servers'
+import type { ApiRow } from '../../types/api'
+import type { StatusTagMap, TableColumn } from '../../types/ui'
 import DataTable from '../../components/DataTable.vue'
 import StatusTag from '../../components/StatusTag.vue'
 import { isCanceled } from '../../utils/request'
@@ -20,10 +22,10 @@ const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
 
-const servers = ref([])
-const loading = ref(false)
-const error = ref('')
-const keyword = ref('')
+const servers = ref<ApiRow[]>([])
+const loading = ref<boolean>(false)
+const error = ref<string>('')
+const keyword = ref<string>('')
 
 /* ---------------- 列表 ---------------- */
 const filteredServers = computed(() => {
@@ -37,10 +39,11 @@ const filteredServers = computed(() => {
 })
 
 /** 从现有服务器收集候选项，配合 allow-create 让用户可复用已有值。 */
-function uniqueValues(field) {
-  const values = new Set()
+function uniqueValues(field: string): string[] {
+  const values = new Set<string>()
   for (const row of servers.value) {
-    for (const value of row?.[field] || []) {
+    const raw = row?.[field]
+    for (const value of Array.isArray(raw) ? raw : []) {
       if (value) values.add(String(value))
     }
   }
@@ -51,13 +54,13 @@ const capabilityOptions = computed(() => uniqueValues('capabilities'))
 const tableOptions = computed(() => uniqueValues('allowedTables'))
 
 /* mock / 真实模式统一走 StatusTag */
-const modeMap = {
+const modeMap: StatusTagMap = {
   MOCK: { labelKey: 'server.mock', type: 'warning' },
   REAL: { labelKey: 'server.real', type: 'success' },
 }
 
 /* DataTable 列定义；label 写 i18n key，由组件内部翻译 */
-const columns = [
+const columns: TableColumn[] = [
   { key: 'serverId', label: 'server.id', minWidth: 140 },
   { key: 'description', label: 'server.descriptionLabel', minWidth: 180 },
   { key: 'mock', label: 'server.mode', width: 120 },
@@ -66,9 +69,9 @@ const columns = [
   { key: 'actions', label: 'server.columns.actions', width: 160, fixed: 'right' },
 ]
 
-let serversController = null
+let serversController: AbortController | null = null
 
-async function loadServers() {
+async function loadServers(): Promise<void> {
   serversController?.abort()
   const controller = new AbortController()
   serversController = controller
@@ -92,13 +95,13 @@ async function loadServers() {
 }
 
 /* ---------------- 筛选状态同步到 URL（输入防抖 300ms） ---------------- */
-function applyQuery() {
+function applyQuery(): void {
   keyword.value = typeof route.query.keyword === 'string' ? route.query.keyword : ''
 }
 
-let keywordTimer = null
+let keywordTimer: ReturnType<typeof setTimeout> | null = null
 
-function syncKeywordQuery() {
+function syncKeywordQuery(): void {
   const current = typeof route.query.keyword === 'string' ? route.query.keyword : ''
   const next = keyword.value.trim()
   if (current === next) return
@@ -127,7 +130,7 @@ watch(
   },
 )
 
-function clearKeyword() {
+function clearKeyword(): void {
   keyword.value = ''
   if (keywordTimer) {
     clearTimeout(keywordTimer)
@@ -137,11 +140,11 @@ function clearKeyword() {
 }
 
 /* ---------------- 新建 / 编辑对话框 ---------------- */
-const dialogVisible = ref(false)
-const editing = ref(false)
-const submitting = ref(false)
-const formRef = ref()
-const originalJdbcUrl = ref('')
+const dialogVisible = ref<boolean>(false)
+const editing = ref<boolean>(false)
+const submitting = ref<boolean>(false)
+const formRef = ref<FormInstance>()
+const originalJdbcUrl = ref<string>('')
 
 const form = reactive({
   serverId: '',
@@ -150,8 +153,8 @@ const form = reactive({
   defaultLibrary: '',
   mock: false,
   poolSize: 3,
-  capabilities: [],
-  allowedTables: [],
+  capabilities: [] as string[],
+  allowedTables: [] as string[],
   jdbcUrl: '',
 })
 
@@ -161,7 +164,7 @@ const rules = computed(() => ({
   ],
 }))
 
-function resetForm() {
+function resetForm(): void {
   Object.assign(form, {
     serverId: '',
     description: '',
@@ -175,7 +178,7 @@ function resetForm() {
   })
 }
 
-function openCreate() {
+function openCreate(): void {
   editing.value = false
   originalJdbcUrl.value = ''
   resetForm()
@@ -183,9 +186,9 @@ function openCreate() {
   nextTick(() => formRef.value?.clearValidate())
 }
 
-function openEdit(row) {
+function openEdit(row: ApiRow): void {
   editing.value = true
-  originalJdbcUrl.value = row.jdbcUrl || ''
+  originalJdbcUrl.value = typeof row.jdbcUrl === 'string' ? row.jdbcUrl : ''
   Object.assign(form, {
     serverId: row.serverId || '',
     description: row.description || '',
@@ -193,20 +196,20 @@ function openEdit(row) {
     defaultLibrary: row.defaultLibrary || '',
     mock: row.mock === true,
     poolSize: Number(row.poolSize) || 3,
-    capabilities: [...(row.capabilities || [])],
-    allowedTables: [...(row.allowedTables || [])],
+    capabilities: Array.isArray(row.capabilities) ? row.capabilities.map(String) : [],
+    allowedTables: Array.isArray(row.allowedTables) ? row.allowedTables.map(String) : [],
     jdbcUrl: row.jdbcUrl || '',
   })
   dialogVisible.value = true
   nextTick(() => formRef.value?.clearValidate())
 }
 
-function normalizeList(values) {
-  return (values || []).map((value) => String(value).trim()).filter(Boolean)
+function normalizeList(values: unknown): string[] {
+  return ((values as unknown[]) || []).map((value) => String(value).trim()).filter(Boolean)
 }
 
-function payloadOf() {
-  const payload = {
+function payloadOf(): Record<string, unknown> {
+  const payload: Record<string, unknown> = {
     description: form.description.trim(),
     host: form.host.trim(),
     defaultLibrary: form.defaultLibrary.trim(),
@@ -224,7 +227,7 @@ function payloadOf() {
   return payload
 }
 
-async function handleSubmit() {
+async function handleSubmit(): Promise<void> {
   const valid = await formRef.value?.validate().catch(() => false)
   if (!valid) return
 
@@ -250,9 +253,9 @@ async function handleSubmit() {
 }
 
 /* ---------------- 删除 ---------------- */
-const deletingId = ref('')
+const deletingId = ref<string>('')
 
-async function handleDelete(row) {
+async function handleDelete(row: ApiRow): Promise<void> {
   try {
     await ElMessageBox.confirm(
       t('server.deleteConfirm', { server: row.serverId }),
@@ -267,9 +270,10 @@ async function handleDelete(row) {
     return
   }
 
-  deletingId.value = row.serverId
+  const serverId = String(row.serverId ?? '')
+  deletingId.value = serverId
   try {
-    const result = await deleteAdminServer(row.serverId)
+    const result = await deleteAdminServer(serverId)
     ElMessage.success(t('server.deleteSuccess'))
     if (result?.restartRequired) {
       ElMessage.warning(t('server.restartRequired'))

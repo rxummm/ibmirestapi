@@ -3,6 +3,7 @@ package com.example.ibmirestapi.control;
 import com.example.ibmirestapi.config.ControlProperties;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.dao.DataAccessException;
 import org.springframework.core.io.Resource;
 import org.springframework.core.io.support.EncodedResource;
 import org.springframework.core.io.support.PathMatchingResourcePatternResolver;
@@ -310,14 +311,27 @@ public class ControlSchemaService {
                                         String icon, int sortNo) {
         Long count = controlJdbcTemplate.queryForObject(
                 "SELECT COUNT(*) FROM MENU WHERE MENU_KEY = ?", Long.class, menuKey);
-        if (count != null && count > 0) {
-            return;
+        if (count == null || count == 0) {
+            controlJdbcTemplate.update(
+                    "INSERT INTO MENU (MENU_KEY, PARENT_KEY, TITLE_KEY, ICON, SORT_NO, ZONE, ENABLED, MENU_TYPE)"
+                            + " VALUES (?, ?, ?, ?, ?, 'WORK', 'Y', 'ACTION')",
+                    menuKey, parentKey, titleKey, icon, sortNo);
+            log.info("Seeded action permission {}", menuKey);
         }
-        controlJdbcTemplate.update(
-                "INSERT INTO MENU (MENU_KEY, PARENT_KEY, TITLE_KEY, ICON, SORT_NO, ZONE, ENABLED, MENU_TYPE)"
-                        + " VALUES (?, ?, ?, ?, ?, 'WORK', 'Y', 'ACTION')",
-                menuKey, parentKey, titleKey, icon, sortNo);
-        log.info("Seeded action permission {}", menuKey);
+        markWriteRequired(menuKey);
+    }
+
+    /**
+     * The write-permission flag is metadata, so it is applied for existing
+     * rows too. Older/minimal control schemas may not have the column yet.
+     */
+    private void markWriteRequired(String menuKey) {
+        try {
+            controlJdbcTemplate.update(
+                    "UPDATE MENU SET REQUIRES_WRITE_GROUP = 'Y' WHERE MENU_KEY = ?", menuKey);
+        } catch (DataAccessException e) {
+            log.debug("MENU.REQUIRES_WRITE_GROUP unavailable for {}: {}", menuKey, e.getMessage());
+        }
     }
 
     private static final class Migration {

@@ -1,8 +1,9 @@
 package com.example.ibmirestapi.control;
 
-import com.example.ibmirestapi.config.AuthProperties;
+import com.example.ibmirestapi.config.ServerContext;
 import com.example.ibmirestapi.exception.ApiException;
 import com.example.ibmirestapi.exception.ErrorCode;
+import com.example.ibmirestapi.security.GroupResolver;
 import com.example.ibmirestapi.web.dto.BatchGrantRequest;
 import com.example.ibmirestapi.web.dto.UpsertGrantRequest;
 import lombok.RequiredArgsConstructor;
@@ -48,13 +49,14 @@ public class AccessGrantService {
     private static final Set<String> SUBJECT_TYPES = Set.of("USER", "GROUP", "EVERYONE");
 
     private final JdbcTemplate controlJdbcTemplate;
-    private final AuthProperties authProperties;
+    private final GroupResolver groupResolver;
     private final AccessEpochService accessEpochService;
 
     public List<Map<String, Object>> enabledMenus() {
         try {
             return controlJdbcTemplate.queryForList(
-                    "SELECT MENU_KEY, PARENT_KEY, TITLE_KEY, PATH, ICON, SORT_NO, ZONE, MENU_TYPE"
+                    "SELECT MENU_KEY, PARENT_KEY, TITLE_KEY, PATH, ICON, SORT_NO, ZONE, MENU_TYPE,"
+                            + " REQUIRES_WRITE_GROUP"
                             + " FROM MENU WHERE ENABLED = 'Y' ORDER BY SORT_NO, MENU_KEY");
         } catch (DataAccessException e) {
             return Collections.emptyList();
@@ -82,8 +84,7 @@ public class AccessGrantService {
         }
 
         List<Map<String, Object>> grants = activeGrants();
-        List<String> groups = authProperties.getUserGroups()
-                .getOrDefault(user, Collections.emptyList());
+        List<String> groups = groupResolver.groupsOf(ServerContext.get(), user);
 
         for (String menuKey : new ArrayList<>(levels.keySet())) {
             int base = 0;

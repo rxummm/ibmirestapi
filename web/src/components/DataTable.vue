@@ -1,10 +1,11 @@
-<script setup>
+<script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import AppPagination from './AppPagination.vue'
 import { tablePrefKey } from '../constants/storageKeys'
 import { readJson, readString, writeJson, writeString } from '../utils/storage'
 import { usePreferences } from '../composables/usePreferences'
+import type { TableColumn } from '../types/ui'
 
 /**
  * 统一表格壳：卡片头（标题 + actions）+ toolbar + el-table + 分页 + 空态。
@@ -16,31 +17,50 @@ import { usePreferences } from '../composables/usePreferences'
  * - 拖动列宽后按列 key 写入 localStorage；
  * - 行密度（默认 / 紧凑）切换并记住。
  */
-const props = defineProps({
+interface Props {
   /** 卡片标题，留空且没有 actions 时不渲染卡片头 */
-  title: { type: String, default: '' },
-  /** 表格数据 */
-  data: { type: Array, default: () => [] },
-  loading: { type: Boolean, default: false },
+  title?: string
+  /** 表格数据（后端动态行） */
+  data?: Record<string, unknown>[]
+  loading?: boolean
   /** 总条数；null 表示不分页 */
-  total: { type: Number, default: null },
+  total?: number | null
   /** 当前页，0 起 */
-  page: { type: Number, default: 0 },
+  page?: number
   /** 每页条数 */
-  size: { type: Number, default: 20 },
+  size?: number
   /** [{ key, label, width, minWidth, align, showOverflowTooltip, fixed }] */
-  columns: { type: Array, default: () => [] },
+  columns?: TableColumn[]
   /** 是否显示多选列 */
-  selectable: { type: Boolean, default: false },
+  selectable?: boolean
   /** 行唯一键字段，用于多选和展开状态保持 */
-  rowKey: { type: String, default: '' },
+  rowKey?: string
   /** 本地偏好命名空间；为空时不持久化，也不显示密度切换 */
-  storageKey: { type: String, default: '' },
+  storageKey?: string
   /** 是否显示行密度切换（需要 storageKey） */
-  showDensity: { type: Boolean, default: true },
+  showDensity?: boolean
+}
+
+const props = withDefaults(defineProps<Props>(), {
+  title: '',
+  data: () => [],
+  loading: false,
+  total: null,
+  page: 0,
+  size: 20,
+  columns: () => [],
+  selectable: false,
+  rowKey: '',
+  storageKey: '',
+  showDensity: true,
 })
 
-const emit = defineEmits(['update:page', 'update:size', 'selection-change', 'row-click'])
+const emit = defineEmits<{
+  'update:page': [page: number]
+  'update:size': [size: number]
+  'selection-change': [rows: Record<string, unknown>[]]
+  'row-click': [row: Record<string, unknown>]
+}>()
 const { t, te } = useI18n()
 const { tableDensity, setTableDensity } = usePreferences()
 
@@ -48,22 +68,24 @@ const { tableDensity, setTableDensity } = usePreferences()
 const DENSITY_DEFAULT = 'default'
 const DENSITY_COMPACT = 'compact'
 
-function prefKey(name) {
+function prefKey(name: string): string {
   return tablePrefKey(props.storageKey, name)
 }
 
-function initialDensity() {
+function initialDensity(): string {
   if (!props.storageKey) return tableDensity.value
   const saved = readString(prefKey('density'))
   if (saved === DENSITY_COMPACT || saved === DENSITY_DEFAULT) return saved
   return tableDensity.value
 }
 
-const density = ref(initialDensity())
-const isCompact = computed(() => density.value === DENSITY_COMPACT)
-const showDensityControl = computed(() => Boolean(props.storageKey) && props.showDensity)
+const density = ref<string>(initialDensity())
+const isCompact = computed<boolean>(() => density.value === DENSITY_COMPACT)
+const showDensityControl = computed<boolean>(
+  () => Boolean(props.storageKey) && props.showDensity,
+)
 
-function setDensity(value) {
+function setDensity(value: string): void {
   density.value = value === DENSITY_COMPACT ? DENSITY_COMPACT : DENSITY_DEFAULT
   if (props.storageKey) writeString(prefKey('density'), density.value)
   // 同步为全局偏好（会写入后端 /api/v1/user/preferences 的 tableDensity）。
@@ -71,21 +93,23 @@ function setDensity(value) {
 }
 
 // 登录后从后端恢复的密度会更新全局偏好；没有表格级设置时跟随它。
-watch(tableDensity, (value) => {
+watch(tableDensity, (value: string) => {
   if (props.storageKey && readString(prefKey('density'))) return
   density.value = value
 })
 
 /* ---------------- 列宽（拖动后持久化） ---------------- */
-const savedWidths = ref(props.storageKey ? readJson(prefKey('widths'), {}) : {})
+const savedWidths = ref<Record<string, number>>(
+  props.storageKey ? readJson<Record<string, number>>(prefKey('widths'), {}) : {},
+)
 
-function savedWidthOf(key) {
+function savedWidthOf(key: string): number {
   const width = Number(savedWidths.value?.[key])
   return Number.isFinite(width) && width > 0 ? Math.round(width) : 0
 }
 
 /** 有保存过的列宽时优先使用它（width 优先于 min-width，所以清掉 minWidth）。 */
-const effectiveColumns = computed(() =>
+const effectiveColumns = computed<TableColumn[]>(() =>
   props.columns.map((column) => {
     const width = savedWidthOf(column.key)
     if (!width) return column
@@ -93,7 +117,17 @@ const effectiveColumns = computed(() =>
   }),
 )
 
-function handleHeaderDragend(newWidth, oldWidth, column) {
+/** el-table 表头拖动回调里我们只用到这两个字段。 */
+interface DraggableColumn {
+  columnKey?: string
+  property?: string
+}
+
+function handleHeaderDragend(
+  newWidth: number,
+  oldWidth: number,
+  column: DraggableColumn,
+): void {
   if (!props.storageKey) return
   const key = column?.columnKey || column?.property
   if (!key) return
@@ -106,16 +140,16 @@ function handleHeaderDragend(newWidth, oldWidth, column) {
 }
 
 /** label 是已存在的 i18n key 时翻译，否则按原文显示 */
-function resolveLabel(label) {
+function resolveLabel(label?: string): string {
   if (!label) return ''
   return te(label) ? t(label) : label
 }
 
-function handleSelectionChange(rows) {
+function handleSelectionChange(rows: Record<string, unknown>[]): void {
   emit('selection-change', rows)
 }
 
-function handleRowClick(row) {
+function handleRowClick(row: Record<string, unknown>): void {
   emit('row-click', row)
 }
 </script>

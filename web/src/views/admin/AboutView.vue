@@ -1,4 +1,4 @@
-<script setup>
+<script setup lang="ts">
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import pkg from '../../../package.json'
@@ -7,8 +7,8 @@ defineOptions({ name: 'about' })
 
 const { t } = useI18n()
 
-function version(name, section = 'dependencies') {
-  const raw = pkg[section]?.[name] || ''
+function version(name: string, section: 'dependencies' | 'devDependencies' = 'dependencies'): string {
+  const raw = (pkg[section] as Record<string, string>)?.[name] || ''
   return raw.replace(/^[\^~]/, '')
 }
 

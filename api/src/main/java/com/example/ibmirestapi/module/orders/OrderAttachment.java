@@ -13,7 +13,7 @@ import java.time.LocalDateTime;
  * responses (list/upload return metadata only; download streams the bytes).
  */
 @Data
-@TableName("ORDERLIB.ORDER_ATTACHMENT")
+@TableName("ORDER_ATTACHMENT")
 public class OrderAttachment {
 
     @TableId("ID")

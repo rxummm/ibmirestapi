@@ -1,26 +1,28 @@
-<script setup>
+<script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
+import type { EChartsOption } from 'echarts'
 import { useI18n } from 'vue-i18n'
 import { DocumentChecked, Lock, Monitor, User } from '@element-plus/icons-vue'
 import { fetchAdminServers } from '../../api/servers'
 import { fetchClients } from '../../api/clients'
 import { fetchAccessGrants, fetchAccessRequests } from '../../api/access'
 import { fetchAuditLogs } from '../../api/audit'
+import type { ApiRow } from '../../types/api'
 import ChartPanel from '../../components/ChartPanel.vue'
 
 defineOptions({ name: 'dashboard' })
 
 const { t } = useI18n()
 
-const loading = ref(false)
-const error = ref('')
+const loading = ref<boolean>(false)
+const error = ref<string>('')
 
 const counts = ref({ servers: 0, clients: 0, grants: 0, requests: 0 })
-const auditRows = ref([])
-const grantRows = ref([])
+const auditRows = ref<ApiRow[]>([])
+const grantRows = ref<ApiRow[]>([])
 
 /** 读取主题变量，图表颜色不写字面量。 */
-function cssVar(name) {
+function cssVar(name: string): string {
   if (typeof document === 'undefined') return ''
   return getComputedStyle(document.documentElement).getPropertyValue(name).trim()
 }
@@ -51,7 +53,7 @@ const auditCounts = computed(() => {
   return result
 })
 
-const auditOption = computed(() => {
+const auditOption = computed<EChartsOption>(() => {
   const textColor = cssVar('--app-text-secondary')
   const borderColor = cssVar('--app-card-bg')
   return {
@@ -88,7 +90,7 @@ const auditOption = computed(() => {
 
 /* ---------------- 授权主体类型分布 ---------------- */
 const subjectCounts = computed(() => {
-  const result = { USER: 0, GROUP: 0, EVERYONE: 0 }
+  const result: Record<string, number> = { USER: 0, GROUP: 0, EVERYONE: 0 }
   for (const row of grantRows.value) {
     const type = String(row.SUBJECT_TYPE || '').toUpperCase()
     if (type in result) result[type] += 1
@@ -96,7 +98,7 @@ const subjectCounts = computed(() => {
   return result
 })
 
-const subjectOption = computed(() => {
+const subjectOption = computed<EChartsOption>(() => {
   const textColor = cssVar('--app-text-secondary')
   const borderColor = cssVar('--app-border')
   return {
@@ -136,7 +138,7 @@ const subjectOption = computed(() => {
   }
 })
 
-async function loadDashboard() {
+async function loadDashboard(): Promise<void> {
   loading.value = true
   error.value = ''
   const [servers, clients, grants, requests, audit] = await Promise.allSettled([
@@ -147,12 +149,13 @@ async function loadDashboard() {
     fetchAuditLogs({ page: 0, size: 100 }),
   ])
 
-  const value = (result, fallback) => (result.status === 'fulfilled' ? result.value : fallback)
+  const value = <T,>(result: PromiseSettledResult<T>, fallback: T): T =>
+    result.status === 'fulfilled' ? result.value : fallback
 
-  const serverList = value(servers, [])
-  const clientList = value(clients, [])
-  const grantList = value(grants, [])
-  const requestList = value(requests, [])
+  const serverList = value(servers, [] as ApiRow[])
+  const clientList = value(clients, [] as ApiRow[])
+  const grantList = value(grants, [] as ApiRow[])
+  const requestList = value(requests, [] as ApiRow[])
   const auditPage = value(audit, null)
 
   counts.value = {

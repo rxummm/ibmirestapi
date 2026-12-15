@@ -34,6 +34,14 @@ management:
         enabled: true
 
 app:
+  tables:
+    # 业务实体的物理表名；实体只声明逻辑名（ORDERS 等），由此处映射。
+    orders: ORDERLIB.ORDERS
+    customers: CUSTLIB.CUSTOMERS
+    calendar: ORDERLIB.CALENDAR
+    order-history: ORDERLIB.ORDER_HISTORY
+    order-attachment: ORDERLIB.ORDER_ATTACHMENT
+
   auth:
     mock: true
     mock-users:

@@ -1,19 +1,20 @@
-<script setup>
+<script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Refresh } from '@element-plus/icons-vue'
 import { fetchSystemInfo } from '../../api/system'
+import type { ApiRow } from '../../types/api'
 import { formatDateTime, formatUptime } from '../../utils/format'
 
 defineOptions({ name: 'system' })
 
 const { t, locale } = useI18n()
 
-const system = ref(null)
-const loading = ref(false)
-const error = ref('')
+const system = ref<ApiRow | null>(null)
+const loading = ref<boolean>(false)
+const error = ref<string>('')
 
-async function loadSystem() {
+async function loadSystem(): Promise<void> {
   loading.value = true
   error.value = ''
   try {
@@ -26,7 +27,7 @@ async function loadSystem() {
   }
 }
 
-const overview = computed(() => {
+const overview = computed<{ key: string; label: string; value: unknown }[]>(() => {
   const info = system.value
   if (!info) return []
   return [

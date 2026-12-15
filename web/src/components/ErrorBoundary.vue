@@ -1,4 +1,4 @@
-<script setup>
+<script setup lang="ts">
 import { onErrorCaptured, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Refresh } from '@element-plus/icons-vue'
@@ -8,16 +8,16 @@ import { Refresh } from '@element-plus/icons-vue'
  * 展示友好错误页并提供重新加载，避免整页白屏。
  */
 const { t } = useI18n()
-const error = ref(null)
+const error = ref<Error | null>(null)
 
 onErrorCaptured((err) => {
-  error.value = err
+  error.value = err as Error
   console.error('[ErrorBoundary]', err)
   // 阻止错误继续向上冒泡，交给本组件展示。
   return false
 })
 
-function reload() {
+function reload(): void {
   window.location.reload()
 }
 </script>

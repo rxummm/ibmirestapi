@@ -1,8 +1,9 @@
-<script setup>
+<script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
 import { Editor, Toolbar } from '@wangeditor/editor-for-vue'
+import type { IDomEditor, IEditorConfig, IToolbarConfig } from '@wangeditor/editor'
 import '@wangeditor/editor/dist/css/style.css'
 import { STORAGE_KEYS } from '../../constants/storageKeys'
 import { readString, writeString } from '../../utils/storage'
@@ -11,23 +12,23 @@ defineOptions({ name: 'help' })
 
 const { t } = useI18n()
 
-const html = ref('')
+const html = ref<string>('')
 // wangEditor 实例必须是 shallowRef，深层响应式会破坏内部状态。
-const editorRef = shallowRef(null)
-const toolbarConfig = {}
-const editorConfig = { placeholder: t('help.placeholder') }
+const editorRef = shallowRef<IDomEditor | null>(null)
+const toolbarConfig: Partial<IToolbarConfig> = {}
+const editorConfig: Partial<IEditorConfig> = { placeholder: t('help.placeholder') }
 
-function handleCreated(editor) {
+function handleCreated(editor: IDomEditor): void {
   editorRef.value = editor
 }
 
 /** 内容只保存在 localStorage，没有后端接口。 */
-function save() {
+function save(): void {
   writeString(STORAGE_KEYS.helpContent, html.value)
   ElMessage.success(t('help.saved'))
 }
 
-function clear() {
+function clear(): void {
   html.value = ''
   writeString(STORAGE_KEYS.helpContent, '')
 }
