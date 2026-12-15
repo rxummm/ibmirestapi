@@ -5,6 +5,7 @@
  * 避免每个页面各写一份结构相同的本地 interface。
  */
 import type { Component } from 'vue'
+import type { ButtonProps } from 'element-plus'
 
 /** DataTable 列定义（与 components/DataTable.vue 的 props 保持一致）。 */
 export interface TableColumn {
@@ -32,3 +33,18 @@ export type StatusTagMap = Record<string, StatusTagEntry | string>
 
 /** 图标组件（MENU_ICONS 的值）。 */
 export type IconComponent = Component
+
+/** TableActions 的单个操作项。 */
+export interface TableActionItem {
+  key: string
+  labelKey?: string
+  label?: string
+  /** 屏幕阅读器用的完整名称；行内操作应带上行上下文。 */
+  ariaLabel?: string
+  type?: ButtonProps['type']
+  icon?: IconComponent
+  handler?: () => void
+  hidden?: boolean
+  loading?: boolean
+  disabled?: boolean
+}

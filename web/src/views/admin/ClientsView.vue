@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox, type FormInstance } from 'element-plus'
-import { Plus, Refresh } from '@element-plus/icons-vue'
+import { InfoFilled, Plus } from '@element-plus/icons-vue'
 import {
   createClient,
   disableClient,
@@ -16,21 +16,29 @@ import type { ApiRow } from '../../types/api'
 import type { StatusTagMap, TableColumn } from '../../types/ui'
 import { copyText } from '../../utils/clipboard'
 import DataTable from '../../components/DataTable.vue'
+import QueryBar from '../../components/QueryBar.vue'
 import StatusTag from '../../components/StatusTag.vue'
+import RxSkeleton from '../../components/RxSkeleton.vue'
+import EmptyState from '../../components/EmptyState.vue'
+import ErrorState from '../../components/ErrorState.vue'
 import { useFormDraft } from '../../composables/useFormDraft'
 
 defineOptions({ name: 'clients' })
 
 const { t } = useI18n()
 const route = useRoute()
+const router = useRouter()
 
 /* ---------------- 客户端列表 ---------------- */
 const clients = ref<ApiRow[]>([])
 const loading = ref<boolean>(false)
+/** 首次加载完成后为 true：首屏用骨架屏，之后才用表格 loading。 */
+const loaded = ref<boolean>(false)
 const error = ref<string>('')
-const keyword = ref<string>(
-  typeof route.query.keyword === 'string' ? route.query.keyword : '',
-)
+/** 输入框内容：文本输入不自动查询，按 Enter / 查询后才写入 keyword。 */
+const keywordInput = ref<string>(typeof route.query.keyword === 'string' ? route.query.keyword : '')
+/** 已生效的筛选关键字。 */
+const keyword = ref<string>(keywordInput.value)
 
 const filteredClients = computed(() => {
   const text = keyword.value.trim().toLowerCase()
@@ -47,11 +55,38 @@ const filteredClients = computed(() => {
   )
 })
 
+function syncKeywordQuery(): void {
+  const current = typeof route.query.keyword === 'string' ? route.query.keyword : ''
+  const next = keyword.value.trim()
+  if (current === next) return
+
+  const query = { ...route.query }
+  if (next) query.keyword = next
+  else delete query.keyword
+  router.replace({ query }).catch(() => {})
+}
+
+/** 文本筛选：Enter / 查询按钮才生效。 */
+function applyKeyword(): void {
+  keyword.value = keywordInput.value.trim()
+  syncKeywordQuery()
+}
+
+/** 重置：清空输入与筛选，并清掉 URL query。 */
+function clearKeyword(): void {
+  keywordInput.value = ''
+  keyword.value = ''
+  syncKeywordQuery()
+}
+
 // 命令面板通过 ?keyword= 跳转过来；keep-alive 下页面不会重建，需要跟随 query。
 watch(
   () => route.query.keyword,
   (value) => {
-    keyword.value = typeof value === 'string' ? value : ''
+    const next = typeof value === 'string' ? value : ''
+    if (next === keyword.value && next === keywordInput.value) return
+    keywordInput.value = next
+    keyword.value = next
   },
 )
 
@@ -138,6 +173,7 @@ async function loadClients(): Promise<void> {
     clients.value = []
   } finally {
     loading.value = false
+    loaded.value = true
   }
 }
 
@@ -152,11 +188,6 @@ async function loadServers(): Promise<void> {
   } finally {
     serversLoading.value = false
   }
-}
-
-function refreshAll(): void {
-  loadClients()
-  loadServers()
 }
 
 /* ---------------- 新建 / 编辑 ---------------- */
@@ -309,157 +340,145 @@ onMounted(() => {
 
 <template>
   <div class="page-container">
-    <el-alert
-      v-if="error"
-      :title="error"
-      type="error"
-      show-icon
-      :closable="false"
-      class="mb16"
+    <ErrorState v-if="error" :title="error" class="mb-3" @retry="loadClients" />
+
+    <QueryBar
+      v-model="keywordInput"
+      :placeholder="t('clients.filterKeyword')"
+      @search="applyKeyword"
+      @reset="clearKeyword"
     />
 
-    <div class="search-bar">
-      <el-input
-        v-model="keyword"
-        :placeholder="t('clients.filterKeyword')"
-        :aria-label="t('clients.filterKeyword')"
-        clearable
-      />
-    </div>
+    <RxSkeleton :loading="loading && !loaded" :rows="8">
+      <DataTable
+        storage-key="clients"
+        :data="filteredClients"
+        :loading="loading && loaded"
+        :columns="columns"
+        row-key="clientId"
+      >
+        <template #title>
+          <span class="table-title">
+            {{ t('menu.clients') }}
+            <el-tooltip :content="t('clients.secretNote')" placement="top">
+              <el-icon class="table-title__info" :aria-label="t('clients.secretNote')">
+                <InfoFilled />
+              </el-icon>
+            </el-tooltip>
+          </span>
+        </template>
 
-    <DataTable
-      storage-key="clients"
-      :data="filteredClients"
-      :loading="loading"
-      :columns="columns"
-      row-key="clientId"
-    >
-      <template #toolbar>
-        <div class="toolbar">
-          <el-alert
-            :title="t('clients.secretNote')"
-            type="info"
-            show-icon
-            :closable="false"
-            class="toolbar-note"
-          />
+        <template #actions>
           <el-button type="primary" plain :icon="Plus" @click="openCreate">
             {{ t('clients.create') }}
           </el-button>
-          <el-button
-            plain
-            :icon="Refresh"
-            :loading="loading || serversLoading"
-            @click="refreshAll"
+        </template>
+
+        <template #cell-clientId="{ row }">
+          <span class="mono">{{ row.clientId }}</span>
+        </template>
+
+        <template #cell-status="{ row }">
+          <StatusTag :value="enabledOf(row) ? 'ENABLED' : 'DISABLED'" :map="clientStatusMap" />
+        </template>
+
+        <template #cell-secret="{ row }">
+          <span class="mono">{{ row.secretMasked || '****' }}</span>
+        </template>
+
+        <template #cell-scopes="{ row }">
+          <div class="tag-list">
+            <el-tag v-for="scope in row.scopes || []" :key="scope" size="small" effect="plain">
+              {{ scope }}
+            </el-tag>
+            <span v-if="!row.scopes?.length" class="text-muted">
+              {{ t('common.none') }}
+            </span>
+          </div>
+        </template>
+
+        <template #cell-servers="{ row }">
+          <div class="tag-list">
+            <el-tag
+              v-for="server in row.servers || []"
+              :key="server"
+              size="small"
+              type="info"
+              effect="plain"
+            >
+              {{ server }}
+            </el-tag>
+            <span v-if="!row.servers?.length" class="text-muted">
+              {{ t('common.none') }}
+            </span>
+          </div>
+        </template>
+
+        <template #cell-actions="{ row }">
+          <div class="table-actions">
+            <el-button
+              link
+              type="primary"
+              :aria-label="`${t('clients.edit')} ${row.clientId}`"
+              @click="openEdit(row)"
+            >
+              {{ t('clients.edit') }}
+            </el-button>
+            <el-button
+              link
+              type="warning"
+              :aria-label="`${t('clients.rotateSecret')} ${row.clientId}`"
+              :loading="rotatingId === row.clientId"
+              @click="handleRotate(row)"
+            >
+              {{ t('clients.rotateSecret') }}
+            </el-button>
+            <el-button
+              v-if="enabledOf(row)"
+              link
+              type="danger"
+              :aria-label="`${t('clients.disable')} ${row.clientId}`"
+              :loading="disablingId === row.clientId"
+              @click="handleDisable(row)"
+            >
+              {{ t('clients.disable') }}
+            </el-button>
+          </div>
+        </template>
+
+        <template #empty>
+          <EmptyState
+            v-if="!loading && !error"
+            :description="keyword ? t('clients.noMatch') : t('clients.empty')"
           >
-            {{ t('common.refresh') }}
-          </el-button>
-        </div>
-      </template>
-
-      <template #cell-clientId="{ row }">
-        <span class="mono">{{ row.clientId }}</span>
-      </template>
-
-      <template #cell-status="{ row }">
-        <StatusTag
-          :value="enabledOf(row) ? 'ENABLED' : 'DISABLED'"
-          :map="clientStatusMap"
-        />
-      </template>
-
-      <template #cell-secret="{ row }">
-        <span class="mono">{{ row.secretMasked || '****' }}</span>
-      </template>
-
-      <template #cell-scopes="{ row }">
-        <div class="tag-list">
-          <el-tag
-            v-for="scope in row.scopes || []"
-            :key="scope"
-            size="small"
-            effect="plain"
-          >
-            {{ scope }}
-          </el-tag>
-          <span v-if="!row.scopes?.length" class="text-muted">
-            {{ t('common.none') }}
-          </span>
-        </div>
-      </template>
-
-      <template #cell-servers="{ row }">
-        <div class="tag-list">
-          <el-tag
-            v-for="server in row.servers || []"
-            :key="server"
-            size="small"
-            type="info"
-            effect="plain"
-          >
-            {{ server }}
-          </el-tag>
-          <span v-if="!row.servers?.length" class="text-muted">
-            {{ t('common.none') }}
-          </span>
-        </div>
-      </template>
-
-      <template #cell-actions="{ row }">
-        <div class="table-actions">
-          <el-button link type="primary" @click="openEdit(row)">
-            {{ t('clients.edit') }}
-          </el-button>
-          <el-button
-            link
-            type="warning"
-            :loading="rotatingId === row.clientId"
-            @click="handleRotate(row)"
-          >
-            {{ t('clients.rotateSecret') }}
-          </el-button>
-          <el-button
-            v-if="enabledOf(row)"
-            link
-            type="danger"
-            :loading="disablingId === row.clientId"
-            @click="handleDisable(row)"
-          >
-            {{ t('clients.disable') }}
-          </el-button>
-        </div>
-      </template>
-
-      <template #empty>
-        <el-empty
-          v-if="!loading && !error"
-          :image-size="64"
-          :description="keyword ? t('clients.noMatch') : t('clients.empty')"
-        >
-          <el-button v-if="keyword" @click="keyword = ''">
-            {{ t('common.reset') }}
-          </el-button>
-          <el-button v-else type="primary" :icon="Plus" @click="openCreate">
-            {{ t('clients.create') }}
-          </el-button>
-        </el-empty>
-      </template>
-    </DataTable>
+            <el-button v-if="keyword" @click="clearKeyword">
+              {{ t('common.reset') }}
+            </el-button>
+            <el-button v-else type="primary" :icon="Plus" @click="openCreate">
+              {{ t('clients.create') }}
+            </el-button>
+          </EmptyState>
+        </template>
+      </DataTable>
+    </RxSkeleton>
 
     <!-- 新建 / 编辑 -->
     <el-dialog
       v-model="dialogVisible"
       :title="editing ? t('clients.editTitle') : t('clients.createTitle')"
-      width="560px"
+      width="640px"
       :close-on-click-modal="false"
       :close-on-press-escape="!submitting"
       :show-close="!submitting"
     >
       <el-form
+        id="client-form"
         ref="formRef"
         :model="form"
         :rules="rules"
-        label-width="120px"
+        :validate-on-rule-change="false"
+        label-position="top"
+        scroll-to-error
         @submit.prevent="handleSubmit"
       >
         <el-form-item :label="t('clients.clientId')" prop="clientId">
@@ -518,7 +537,13 @@ onMounted(() => {
         <el-button :disabled="submitting" @click="dialogVisible = false">
           {{ t('common.cancel') }}
         </el-button>
-        <el-button type="primary" :loading="submitting" :disabled="submitting" @click="handleSubmit">
+        <el-button
+          type="primary"
+          native-type="submit"
+          form="client-form"
+          :loading="submitting"
+          :disabled="submitting"
+        >
           {{ editing ? t('clients.save') : t('clients.create') }}
         </el-button>
       </template>
@@ -528,7 +553,7 @@ onMounted(() => {
     <el-dialog
       v-model="secretVisible"
       :title="t('clients.secretTitle')"
-      width="540px"
+      width="480px"
       :close-on-click-modal="false"
       :close-on-press-escape="false"
       @closed="clearSecret"
@@ -538,7 +563,7 @@ onMounted(() => {
         type="warning"
         show-icon
         :closable="false"
-        class="mb16"
+        class="mb-3"
       />
 
       <el-descriptions :column="1" border>
@@ -548,13 +573,7 @@ onMounted(() => {
         <el-descriptions-item :label="t('clients.secret')">
           <div class="secret-row">
             <span class="mono secret-value">{{ secretResult.secret }}</span>
-            <el-button
-              type="primary"
-              plain
-              size="small"
-              :loading="copying"
-              @click="handleCopy"
-            >
+            <el-button type="primary" plain size="small" :loading="copying" @click="handleCopy">
               {{ t('clients.copy') }}
             </el-button>
           </div>
@@ -571,9 +590,15 @@ onMounted(() => {
 </template>
 
 <style scoped>
-.toolbar-note {
-  flex: 1;
-  margin: 0;
+.table-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.table-title__info {
+  color: var(--app-text-muted);
+  cursor: help;
 }
 
 .tag-list {

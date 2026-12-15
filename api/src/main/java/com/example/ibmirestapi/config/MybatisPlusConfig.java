@@ -6,24 +6,20 @@ import com.baomidou.mybatisplus.extension.plugins.inner.OptimisticLockerInnerInt
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
-import java.util.Locale;
-import java.util.Map;
-
 /**
  * Enables MyBatis-Plus optimistic locking ({@code @Version} columns) and
- * rewrites logical entity table names to their configured physical names.
+ * rewrites logical entity table names to the physical name of the current
+ * server (see {@link TableNameResolver}).
  */
 @Configuration
 public class MybatisPlusConfig {
 
     @Bean
-    public MybatisPlusInterceptor mybatisPlusInterceptor(TableProperties tableProperties) {
+    public MybatisPlusInterceptor mybatisPlusInterceptor(TableNameResolver tableNameResolver) {
         MybatisPlusInterceptor interceptor = new MybatisPlusInterceptor();
 
-        Map<String, String> tables = tableProperties.logicalToPhysical();
         DynamicTableNameInnerInterceptor dynamicTableName = new DynamicTableNameInnerInterceptor();
-        dynamicTableName.setTableNameHandler((sql, tableName) ->
-                tables.getOrDefault(tableName.toUpperCase(Locale.ROOT), tableName));
+        dynamicTableName.setTableNameHandler((sql, tableName) -> tableNameResolver.resolve(tableName));
         interceptor.addInnerInterceptor(dynamicTableName);
 
         interceptor.addInnerInterceptor(new OptimisticLockerInnerInterceptor());

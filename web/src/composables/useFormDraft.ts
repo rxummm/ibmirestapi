@@ -1,5 +1,6 @@
 import { computed, onBeforeUnmount, watch, type ComputedRef } from 'vue'
 import { formDraftKey } from '../constants/storageKeys'
+import { useTimeout } from './useTimeout'
 import { readJson, removeKey, writeJson } from '../utils/storage'
 
 const DRAFT_DEBOUNCE_MS = 300
@@ -33,30 +34,23 @@ export function useFormDraft<T extends object>({
   })
   const isEnabled = typeof enabled === 'function' ? enabled : () => Boolean(enabled)
 
-  let timer: ReturnType<typeof setTimeout> | null = null
   let pending: { key: string; value: unknown } | null = null
-
-  function cancelTimer(): void {
-    if (timer) {
-      clearTimeout(timer)
-      timer = null
-    }
-  }
 
   function flush(): void {
     if (pending) writeJson(pending.key, pending.value)
     pending = null
-    cancelTimer()
+    draftTimeout.stop()
   }
+
+  const draftTimeout = useTimeout(flush, DRAFT_DEBOUNCE_MS)
 
   watch(
     () => ({ ...form }),
     (value) => {
       if (!isEnabled() || !storageKey.value) return
-      cancelTimer()
       // 捕获当前键与值：延迟写入期间切换表单也不会写错位置。
       pending = { key: storageKey.value, value }
-      timer = setTimeout(flush, DRAFT_DEBOUNCE_MS)
+      draftTimeout.restart()
     },
     { deep: true },
   )
@@ -73,7 +67,7 @@ export function useFormDraft<T extends object>({
   /** 提交成功后清除当前草稿。 */
   function clear(): void {
     pending = null
-    cancelTimer()
+    draftTimeout.stop()
     if (storageKey.value) removeKey(storageKey.value)
   }
 

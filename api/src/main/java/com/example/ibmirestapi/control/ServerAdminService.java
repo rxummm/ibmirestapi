@@ -2,6 +2,7 @@ package com.example.ibmirestapi.control;
 
 import com.example.ibmirestapi.audit.AuditEvent;
 import com.example.ibmirestapi.audit.AuditService;
+import com.example.ibmirestapi.config.ServerPoolManager;
 import com.example.ibmirestapi.exception.ApiException;
 import com.example.ibmirestapi.exception.ErrorCode;
 import com.example.ibmirestapi.web.dto.ServerUpsertRequest;
@@ -52,6 +53,7 @@ public class ServerAdminService {
 
     private final JdbcTemplate controlJdbcTemplate;
     private final AuditService auditService;
+    private final ServerPoolManager serverPoolManager;
 
     @Transactional("controlTransactionManager")
     public Map<String, Object> create(ServerUpsertRequest request, String admin) {
@@ -129,6 +131,7 @@ public class ServerAdminService {
         controlJdbcTemplate.update("DELETE FROM IBMI_SERVER_CAPABILITY WHERE SERVER_ID = ?", id);
         controlJdbcTemplate.update("DELETE FROM IBMI_SERVER_TABLE WHERE SERVER_ID = ?", id);
         controlJdbcTemplate.update("DELETE FROM IBMI_SERVER WHERE SERVER_ID = ?", id);
+        serverPoolManager.close(id);
 
         recordAudit("SERVER_DELETE", id, admin);
         return result(id, true);

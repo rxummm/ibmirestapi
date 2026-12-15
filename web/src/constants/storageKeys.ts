@@ -15,6 +15,8 @@ export const STORAGE_KEYS: Record<string, string> = {
   savedViews: 'ibmirestapi-saved-views',
   formDraft: 'ibmirestapi-form-draft',
   mfaEnabledHint: 'ibmirestapi-mfa-enabled',
+  // 跨标签页会话事件（BroadcastChannel 不可用时的回退通道）
+  sessionEvent: 'ibmirestapi-session-event',
 }
 
 /** 表格偏好（列宽 / 行密度）的存储键：按页面或表格区分。 */

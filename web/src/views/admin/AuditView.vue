@@ -16,17 +16,19 @@ import { isCanceled } from '../../utils/request'
 import { useSavedViews, type SavedView } from '../../composables/useSavedViews'
 import { confirmDelete } from '../../composables/useConfirmDelete'
 import DataTable from '../../components/DataTable.vue'
+import TableDensityToggle from '../../components/TableDensityToggle.vue'
 import QueryBar from '../../components/QueryBar.vue'
 import StatusTag from '../../components/StatusTag.vue'
 import TimeText from '../../components/TimeText.vue'
+import RxSkeleton from '../../components/RxSkeleton.vue'
+import EmptyState from '../../components/EmptyState.vue'
+import ErrorState from '../../components/ErrorState.vue'
 
 defineOptions({ name: 'audit' })
 
 const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
-
-const FILTER_DEBOUNCE = 300
 
 const filters = reactive({
   client: '',
@@ -77,26 +79,12 @@ const total = ref<number>(0)
 const page = ref<number>(0)
 const size = ref<number>(20)
 const loading = ref<boolean>(false)
+/** 首次加载完成后为 true：首屏用骨架屏，之后才用表格 loading。 */
+const loaded = ref<boolean>(false)
 const error = ref<string>('')
 const servers = ref<ApiRow[]>([])
 
-let debounceTimer: ReturnType<typeof setTimeout> | null = null
 let auditController: AbortController | null = null
-
-function cancelDebounce(): void {
-  if (debounceTimer) {
-    clearTimeout(debounceTimer)
-    debounceTimer = null
-  }
-}
-
-function scheduleLoad(): void {
-  cancelDebounce()
-  debounceTimer = setTimeout(() => {
-    debounceTimer = null
-    loadAudit()
-  }, FILTER_DEBOUNCE)
-}
 
 async function loadServers(): Promise<void> {
   try {
@@ -107,7 +95,6 @@ async function loadServers(): Promise<void> {
 }
 
 async function loadAudit(): Promise<void> {
-  cancelDebounce()
   auditController?.abort()
   const controller = new AbortController()
   auditController = controller
@@ -138,19 +125,10 @@ async function loadAudit(): Promise<void> {
     if (auditController === controller) {
       auditController = null
       loading.value = false
+      loaded.value = true
     }
   }
 }
-
-// 筛选变化：立即同步 URL，请求延迟 300ms 合并连续输入。
-watch(
-  filters,
-  () => {
-    syncQuery()
-    scheduleLoad()
-  },
-  { deep: true },
-)
 
 /* ---------------- 保存的筛选视图 ---------------- */
 const selectedViewId = ref<string>('')
@@ -166,6 +144,7 @@ const {
   applyQuery: (query: Record<string, unknown>) => {
     readQuery(query as LocationQuery)
     page.value = 0
+    syncQuery()
     loadAudit()
   },
 })
@@ -250,8 +229,17 @@ async function handleExport(): Promise<void> {
   }
 }
 
+/** 文本输入不自动查询：Enter / 查询按钮才提交。 */
 function handleSearch(): void {
   page.value = 0
+  syncQuery()
+  loadAudit()
+}
+
+/** 下拉筛选变化：立即查询并回到第 1 页。 */
+function handleFilterChange(): void {
+  page.value = 0
+  syncQuery()
   loadAudit()
 }
 
@@ -261,6 +249,7 @@ function handleReset(): void {
   filters.status = null
   filters.traceId = ''
   page.value = 0
+  syncQuery()
   loadAudit()
 }
 
@@ -393,7 +382,6 @@ onMounted(() => {
 })
 
 onBeforeUnmount(() => {
-  cancelDebounce()
   auditController?.abort()
 })
 </script>
@@ -412,6 +400,7 @@ onBeforeUnmount(() => {
         :aria-label="t('audit.filterServer')"
         clearable
         filterable
+        @change="handleFilterChange"
       >
         <el-option
           v-for="server in servers"
@@ -476,32 +465,28 @@ onBeforeUnmount(() => {
         <el-button plain :icon="Refresh" :loading="loading" @click="loadAudit">
           {{ t('common.refresh') }}
         </el-button>
+        <TableDensityToggle />
       </template>
     </QueryBar>
 
-    <el-alert
-      v-if="error"
-      :title="error"
-      type="error"
-      show-icon
-      :closable="false"
-      class="mb16"
-    />
+    <ErrorState v-if="error" :title="error" class="mb-3" @retry="loadAudit" />
 
-    <DataTable
-      storage-key="audit"
-      class="audit-table"
-      :data="rows"
-      :loading="loading"
-      :columns="columns"
-      row-key="ID"
-      :total="total"
-      :page="page"
-      :size="size"
-      @update:page="handlePageChange"
-      @update:size="handleSizeChange"
-      @row-click="openRow"
-    >
+    <RxSkeleton :loading="loading && !loaded" :rows="10">
+      <DataTable
+        storage-key="audit"
+        :show-density="false"
+        class="audit-table"
+        :data="rows"
+        :loading="loading && loaded"
+        :columns="columns"
+        row-key="ID"
+        :total="total"
+        :page="page"
+        :size="size"
+        @update:page="handlePageChange"
+        @update:size="handleSizeChange"
+        @row-click="openRow"
+      >
       <template #expand="{ row }">
         <div class="audit-detail">
           <div class="audit-detail__label">{{ t('audit.columns.detail') }}</div>
@@ -536,17 +521,17 @@ onBeforeUnmount(() => {
       </template>
 
       <template #empty>
-        <el-empty
+        <EmptyState
           v-if="!loading && !error"
-          :image-size="64"
           :description="hasFilters ? t('audit.emptyFiltered') : t('audit.empty')"
         >
           <el-button v-if="hasFilters" @click="handleReset">
             {{ t('common.reset') }}
           </el-button>
-        </el-empty>
+        </EmptyState>
       </template>
-    </DataTable>
+      </DataTable>
+    </RxSkeleton>
 
     <el-drawer v-model="drawerVisible" :title="t('audit.drawerTitle')" size="540px">
       <template v-if="selectedRow">

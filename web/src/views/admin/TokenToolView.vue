@@ -143,7 +143,7 @@ onMounted(loadClients)
       type="warning"
       show-icon
       :closable="false"
-      class="mb16"
+      class="mb-3"
     >
       <template #default>
         <el-button link type="primary" :icon="Refresh" @click="loadClients">
@@ -157,6 +157,7 @@ onMounted(loadClients)
         ref="formRef"
         :model="form"
         :rules="rules"
+        :validate-on-rule-change="false"
         label-width="140px"
         @submit.prevent="handleIssue"
       >
@@ -189,12 +190,7 @@ onMounted(loadClients)
         </el-form-item>
 
         <el-form-item>
-          <el-button
-            type="primary"
-            native-type="submit"
-            :icon="MagicStick"
-            :loading="issuing"
-          >
+          <el-button type="primary" native-type="submit" :icon="MagicStick" :loading="issuing">
             {{ t('tokens.issue') }}
           </el-button>
         </el-form-item>
@@ -241,12 +237,7 @@ onMounted(loadClients)
         <el-table-column :label="t('tokens.claimValue')">
           <template #default="{ row }">
             <div v-if="row.tags" class="tag-list">
-              <el-tag
-                v-for="tag in row.tags"
-                :key="tag"
-                size="small"
-                effect="plain"
-              >
+              <el-tag v-for="tag in row.tags" :key="tag" size="small" effect="plain">
                 {{ tag }}
               </el-tag>
             </div>

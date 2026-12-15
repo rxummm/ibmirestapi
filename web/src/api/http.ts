@@ -1,6 +1,7 @@
 import axios, { type AxiosRequestConfig } from 'axios'
 import { ElMessage } from 'element-plus'
 import { i18n } from '../i18n'
+import { reportError } from '../utils/errorReporter'
 
 declare module 'axios' {
   // 自定义配置：silent 表示调用方自行处理错误，拦截器不弹全局提示。
@@ -77,6 +78,16 @@ instance.interceptors.response.use(
 
     if (status === 401) {
       unauthorizedHandler()
+    }
+
+    // 只上报服务端错误（5xx）、网络错误与未知错误；
+    // 4xx（含 401/403/404/429）是预期内的业务响应，交给页面 / 全局提示处理。
+    if (status === undefined || status >= 500) {
+      reportError(error, {
+        source: 'axios',
+        status,
+        request: { method: error.config?.method, url: error.config?.url },
+      })
     }
 
     // silent：调用方自行处理错误（如偏好同步失败时静默回退到 localStorage）。

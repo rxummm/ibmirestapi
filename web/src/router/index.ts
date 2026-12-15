@@ -6,9 +6,14 @@ import {
   type RouteRecordRaw,
 } from 'vue-router'
 import { ElMessage } from 'element-plus'
+import NProgress from 'nprogress'
+import 'nprogress/nprogress.css'
 import { useAuthStore } from '../stores/auth'
 import { useTagsStore } from '../stores/tags'
 import { i18n } from '../i18n'
+
+// 顶部路由进度条：不要转圈，只保留进度条本身。
+NProgress.configure({ showSpinner: false })
 
 declare module 'vue-router' {
   interface RouteMeta {
@@ -121,12 +126,6 @@ const routes: RouteRecordRaw[] = [
         meta: { titleKey: 'menu.passwordReset', icon: 'Key' },
       },
       {
-        path: 'routes',
-        name: 'routes',
-        component: () => import('../views/admin/RoutesView.vue'),
-        meta: { titleKey: 'menu.routes', icon: 'Guide', cached: true },
-      },
-      {
         path: 'help',
         name: 'help',
         component: () => import('../views/admin/HelpView.vue'),
@@ -175,6 +174,8 @@ const router = createRouter({
 })
 
 router.beforeEach((to) => {
+  // 重定向会再次进入守卫：已在运行时不再重复 start，避免进度条被重置。
+  if (!NProgress.isStarted()) NProgress.start()
   const auth = useAuthStore()
 
   if (to.meta.requiresAuth) {
@@ -208,7 +209,12 @@ function updateTitle(route: RouteLocationNormalized): void {
   document.title = page ? `${page} - ${appName}` : appName
 }
 
-router.afterEach((to) => updateTitle(to))
+router.afterEach((to) => {
+  NProgress.done()
+  updateTitle(to)
+})
+// 守卫抛错或组件加载失败时也结束进度条，避免卡在半路。
+router.onError(() => NProgress.done())
 watch(i18n.global.locale, () => updateTitle(router.currentRoute.value))
 
 export default router

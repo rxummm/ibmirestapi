@@ -3,13 +3,10 @@ import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox, type FormInstance } from 'element-plus'
 import { Plus, Refresh } from '@element-plus/icons-vue'
-import {
-  createAccessApprover,
-  deleteAccessApprover,
-  fetchAccessApprovers,
-} from '../../api/access'
+import { createAccessApprover, deleteAccessApprover, fetchAccessApprovers } from '../../api/access'
 import type { ApiRow } from '../../types/api'
 import { useFormDraft } from '../../composables/useFormDraft'
+import RxSkeleton from '../../components/RxSkeleton.vue'
 
 defineOptions({ name: 'approvers' })
 
@@ -226,14 +223,7 @@ onMounted(loadApprovers)
 
 <template>
   <div class="page-container">
-    <el-alert
-      v-if="error"
-      :title="error"
-      type="error"
-      show-icon
-      :closable="false"
-      class="mb16"
-    />
+    <el-alert v-if="error" :title="error" type="error" show-icon :closable="false" class="mb-3" />
 
     <el-card shadow="never">
       <template #header>
@@ -250,69 +240,85 @@ onMounted(loadApprovers)
         </div>
       </template>
 
-      <el-table v-loading="loading" :data="approvers" :row-key="rowKey" stripe border>
-        <el-table-column :label="t('approvers.columns.scopeType')" width="120">
-          <template #default="{ row }">
-            <el-tag :type="scopeTypeTag(scopeTypeOf(row))" size="small" effect="plain">
-              {{ scopeTypeLabel(scopeTypeOf(row)) }}
-            </el-tag>
-          </template>
-        </el-table-column>
-
-        <el-table-column :label="t('approvers.columns.scopeId')" min-width="150">
-          <template #default="{ row }">
-            <span class="mono">{{ scopeIdOf(row) || '-' }}</span>
-          </template>
-        </el-table-column>
-
-        <el-table-column :label="t('approvers.columns.username')" min-width="150">
-          <template #default="{ row }">
-            <span>{{ usernameOf(row) || '-' }}</span>
-          </template>
-        </el-table-column>
-
-        <el-table-column
-          :label="t('approvers.columns.remark')"
-          min-width="220"
-          show-overflow-tooltip
+      <RxSkeleton :loading="loading && approvers.length === 0" :rows="6">
+        <el-table
+          v-loading="loading && approvers.length > 0"
+          :data="approvers"
+          :row-key="rowKey"
+          stripe
+          border
         >
-          <template #default="{ row }">{{ remarkOf(row) || '-' }}</template>
-        </el-table-column>
+          <el-table-column :label="t('approvers.columns.scopeType')" width="120">
+            <template #default="{ row }">
+              <el-tag :type="scopeTypeTag(scopeTypeOf(row))" size="small" effect="plain">
+                {{ scopeTypeLabel(scopeTypeOf(row)) }}
+              </el-tag>
+            </template>
+          </el-table-column>
 
-        <el-table-column :label="t('approvers.columns.actions')" width="100" fixed="right">
-          <template #default="{ row }">
-            <div class="table-actions">
-              <el-button
-                link
-                type="danger"
-                :loading="deletingId === idOf(row)"
-                @click="handleDelete(row)"
-              >
-                {{ t('approvers.delete') }}
-              </el-button>
-            </div>
+          <el-table-column :label="t('approvers.columns.scopeId')" min-width="150">
+            <template #default="{ row }">
+              <span class="mono">{{ scopeIdOf(row) || '-' }}</span>
+            </template>
+          </el-table-column>
+
+          <el-table-column :label="t('approvers.columns.username')" min-width="150">
+            <template #default="{ row }">
+              <span>{{ usernameOf(row) || '-' }}</span>
+            </template>
+          </el-table-column>
+
+          <el-table-column
+            :label="t('approvers.columns.remark')"
+            min-width="220"
+            show-overflow-tooltip
+          >
+            <template #default="{ row }">{{ remarkOf(row) || '-' }}</template>
+          </el-table-column>
+
+          <el-table-column :label="t('approvers.columns.actions')" width="100" fixed="right">
+            <template #default="{ row }">
+              <div class="table-actions">
+                <el-button
+                  link
+                  type="danger"
+                  :aria-label="`${t('approvers.delete')} ${usernameOf(row) || '-'}`"
+                  :loading="deletingId === idOf(row)"
+                  @click="handleDelete(row)"
+                >
+                  {{ t('approvers.delete') }}
+                </el-button>
+              </div>
+            </template>
+          </el-table-column>
+
+          <template #empty>
+            <el-empty
+              v-if="!loading && !error"
+              :image-size="64"
+              :description="t('approvers.empty')"
+            />
           </template>
-        </el-table-column>
-
-        <template #empty>
-          <el-empty v-if="!loading && !error" :image-size="64" :description="t('approvers.empty')" />
-        </template>
-      </el-table>
+        </el-table>
+      </RxSkeleton>
     </el-card>
 
     <el-dialog
       v-model="dialogVisible"
       :title="t('approvers.createTitle')"
-      width="540px"
+      width="480px"
       :close-on-click-modal="false"
       :close-on-press-escape="!submitting"
       :show-close="!submitting"
     >
       <el-form
+        id="approver-form"
         ref="formRef"
         :model="form"
         :rules="rules"
-        label-width="120px"
+        :validate-on-rule-change="false"
+        label-position="top"
+        scroll-to-error
         @submit.prevent="handleSubmit"
       >
         <el-form-item :label="t('approvers.form.scopeType')" prop="scopeType">
@@ -361,7 +367,13 @@ onMounted(loadApprovers)
         <el-button :disabled="submitting" @click="dialogVisible = false">
           {{ t('common.cancel') }}
         </el-button>
-        <el-button type="primary" :loading="submitting" :disabled="submitting" @click="handleSubmit">
+        <el-button
+          type="primary"
+          native-type="submit"
+          form="approver-form"
+          :loading="submitting"
+          :disabled="submitting"
+        >
           {{ t('approvers.submit') }}
         </el-button>
       </template>

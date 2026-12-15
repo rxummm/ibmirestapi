@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 interface ServerOption {
@@ -35,10 +35,20 @@ const resolvedPlaceholder = computed<string>(
   () => props.placeholder || t('server.selectPlaceholder'),
 )
 const resolvedEmptyText = computed<string>(() => props.emptyText || t('server.empty'))
+
+/* 供登录页等场景把焦点放到首个输入框。 */
+const selectRef = ref<{ focus: () => void } | null>(null)
+
+function focus(): void {
+  selectRef.value?.focus()
+}
+
+defineExpose({ focus })
 </script>
 
 <template>
   <el-select
+    ref="selectRef"
     :model-value="modelValue"
     :loading="loading"
     :disabled="disabled"

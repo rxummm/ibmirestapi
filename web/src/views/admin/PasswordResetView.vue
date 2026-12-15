@@ -26,12 +26,8 @@ const form = reactive({
 
 const rules = computed(() => ({
   serverId: [{ required: true, message: t('validation.serverRequired'), trigger: 'change' }],
-  username: [
-    { required: true, message: t('validation.targetUsernameRequired'), trigger: 'blur' },
-  ],
-  newPassword: [
-    { required: true, message: t('validation.newPasswordRequired'), trigger: 'blur' },
-  ],
+  username: [{ required: true, message: t('validation.targetUsernameRequired'), trigger: 'blur' }],
+  newPassword: [{ required: true, message: t('validation.newPasswordRequired'), trigger: 'blur' }],
   confirmPassword: [
     { required: true, message: t('validation.confirmPasswordRequired'), trigger: 'blur' },
     {
@@ -66,9 +62,7 @@ async function handleSubmit(): Promise<void> {
         ? (res as { data?: { message?: unknown } }).data
         : undefined
     ElMessage.success(
-      typeof data?.message === 'string' && data.message
-        ? data.message
-        : t('password.resetSuccess'),
+      typeof data?.message === 'string' && data.message ? data.message : t('password.resetSuccess'),
     )
     formRef.value.resetFields()
   } catch {
@@ -90,6 +84,7 @@ function handleReset(): void {
         ref="formRef"
         :model="form"
         :rules="rules"
+        :validate-on-rule-change="false"
         label-width="150px"
         label-position="right"
         @submit.prevent="handleSubmit"

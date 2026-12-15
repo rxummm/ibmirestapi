@@ -1,12 +1,19 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
+import { defineAsyncComponent, onBeforeUnmount, onMounted, ref, shallowRef } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
-import { Editor, Toolbar } from '@wangeditor/editor-for-vue'
 import type { IDomEditor, IEditorConfig, IToolbarConfig } from '@wangeditor/editor'
 import '@wangeditor/editor/dist/css/style.css'
 import { STORAGE_KEYS } from '../../constants/storageKeys'
 import { readString, writeString } from '../../utils/storage'
+
+// wangEditor 体积较大：异步组件只在帮助页真正渲染时加载，不进入首屏 chunk。
+const Editor = defineAsyncComponent(() =>
+  import('@wangeditor/editor-for-vue').then((module) => module.Editor),
+)
+const Toolbar = defineAsyncComponent(() =>
+  import('@wangeditor/editor-for-vue').then((module) => module.Toolbar),
+)
 
 defineOptions({ name: 'help' })
 

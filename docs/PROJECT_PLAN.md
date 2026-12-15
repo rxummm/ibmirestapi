@@ -624,6 +624,7 @@ ibmiops 前端 ──> ibmiops 后端 ──┐
 - 共享组件包 `@ibmi/ui`：**保留在 `D:\AS400\ibmi-ui` 作为参考实现**，不接入、不复制，也不引入 registry / submodule / monorepo；后续 `web` 与 `portal` 的公共组件保持尽量一致、各自维护。
 - 文档站放入 5174（仅管理员）。
 - 移动/平板适配（暂缓）。
+- **管理台菜单动态化**：现状是 5174 的侧边栏与路由都是静态代码，`MENU` / `ACCESS_GRANT` 只驱动门户（5175）。建议后续采用**混合模式**：路由保持静态注册，侧边栏显示/排序/隐藏由后端菜单配置驱动，关键页面（登录、权限管理、服务器）保留静态兜底，避免配置错误锁死入口。完全动态化还需要管理台权限来源与安全兜底设计。**当前保持现状。**
 
 ### 当前批次（进行中）
 
@@ -671,6 +672,87 @@ ibmiops 前端 ──> ibmiops 后端 ──┐
 - **自研审批流引擎**：先跑通简单审批。
 
 > 文档站：暂不做。后续计划放在 **5174 管理台内，仅管理员可访问**（不是独立站点）。
+
+---
+
+## 19. 多服务器架构评估
+
+### 当前架构
+
+- 分层：`config` / `capability` / `security` / `control` / `audit` / `module` / `service` / `web`。
+- 三个数据源：
+  1. `ServerRoutingDataSource`（@Primary）：每台 IBM i 一个连接池，按 `{serverId}` 路由；
+  2. `controlDataSource`：菜单、授权、申请、client、服务器注册表、通知、纪元、幂等、偏好、MFA；
+  3. `auditDataSource`：审计日志。
+- 没有 interface/impl 成对拆分；只在多实现处抽接口：`IbmAuthenticator`、`GroupResolver`、`AttachmentStorage`。
+- 控制面 = `JdbcTemplate`；业务面 = MyBatis-Plus（订单已试点 XML）；审计面 = `JdbcTemplate`。
+
+### 多服务器现状
+
+已具备：
+- Mapper 全局共用，服务器差异在 DataSource 层；
+- 每台服务器独立 host / 账号 / 连接池 / 能力；
+- IBM i 用户组按服务器解析；
+- 审计带 `SERVER_ID`；元数据缓存按“服务器 + 库”；
+- 权限在登录时写入 JWT，业务请求不再查控制库。
+
+待优化或待决策：
+
+| # | 问题 | 影响 | 建议 |
+|---|---|---|---|
+| 1 | `app.tables.*` 为全局单值 | 四台服务器库名不同时无法区分 | 改为 per-server 表映射 |
+| 2 | `ACCESS_GRANT` 无 `SERVER_ID` | 同一用户对四台服务器权限必须相同 | 先确认是否需要按服务器授权 |
+| 3 | 连接池只在启动时创建 | 改服务器配置需重启 | 增加受控 reload |
+| 4 | `MENU` 全局 | 服务器菜单不同只能靠 capability 过滤 | 一般够用 |
+| 5 | 控制库单库 | 单点 | 集中管理 + 备份 |
+| 6 | 控制面 SQL 较多 | 易散落 | 复杂 SQL 逐批迁入 XML |
+
+### Mapper 与 XML 结论
+
+- Mapper 不按服务器区分：一个业务一套 mapper，服务器由路由数据源决定。
+- 四台都有同一业务时写一份共用；结构差异优先用视图/存储过程收敛，必要时按 statement 拆分而不是复制 mapper。
+- 未使用 XML 的部分由 MyBatis-Plus（BaseMapper / QueryWrapper）或 `JdbcTemplate` 生成/书写参数化 SQL，表名由动态拦截器统一替换。
+- 订单已试点 XML：`mapper/OrdersMapper.xml` 使用逻辑表名 `ORDERS`，支持 OFFSET 分页与 keyset 游标。
+
+### 逻辑表名与映射（设计说明）
+
+**目的**：同一份 SQL 服务多台服务器，物理表位置由配置决定。
+
+**做法**：XML 与实体里写逻辑名（`ORDERS`），由 `DynamicTableNameInnerInterceptor` 在运行时替换为 `app.servers.<id>.tables.*`（找不到时回退全局 `app.tables.*`）。
+
+```yaml
+app:
+  servers:
+    US400CND: { tables: { orders: ORDERLIB.ORDERS, customers: CUSTLIB.CUSTOMERS } }
+    US400HKD: { tables: { orders: HKORDERLIB.ORDERS } }
+```
+
+**好处**：
+- 一份 SQL 适配所有服务器，无需复制 XML；
+- 库名变化只改配置，不用重新构建；
+- MyBatis-Plus 自动 CRUD 与手写 XML 共享同一映射；
+- 测试（H2 schema）与生产（Db2 库）代码一致；
+- 多表 JOIN / 聚合视图同样适用，只要每个逻辑表都登记。
+
+**限制**：
+- 每个用到的逻辑表都要有映射，漏配会回退全局值；
+- 只改“表标识符”，不改存储过程/函数名（`CALL MYPROC` 不受控）；
+- 依赖 JSqlParser 解析 SQL，有轻微运行时开销；
+- 阅读 XML 时看不到真实表名，需要查配置或看重写后的日志 SQL；
+- SQL 结构本身因服务器不同（而非表名不同）时，仍需按 statement 拆分。
+
+**何时直接写全名**：
+- 系统表（`QSYS2.*`、`SYSIBM.*`）不登记，拦截器原样保留；
+- 固定库的一次性报表查询；
+- 所有服务器库名相同：只配全局默认即可，per-server 只是覆盖。
+
+**命名约定**：逻辑名用小写中划线（`orders`、`order-history`），实体 `@TableName` 用大写逻辑名（`ORDERS`），映射值为 `LIB.TABLE`。
+
+### 建议顺序
+
+1. 确认第 2 点（权限是否按服务器区分）→ 决定控制库结构；
+2. per-server 表映射（第 1 点）；
+3. 动态连接池 reload（第 3 点）。
 
 ---
 

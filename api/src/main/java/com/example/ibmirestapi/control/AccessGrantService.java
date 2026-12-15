@@ -1,6 +1,7 @@
 package com.example.ibmirestapi.control;
 
 import com.example.ibmirestapi.config.ServerContext;
+import com.example.ibmirestapi.config.ServerProperties;
 import com.example.ibmirestapi.exception.ApiException;
 import com.example.ibmirestapi.exception.ErrorCode;
 import com.example.ibmirestapi.security.GroupResolver;
@@ -8,7 +9,6 @@ import com.example.ibmirestapi.web.dto.BatchGrantRequest;
 import com.example.ibmirestapi.web.dto.UpsertGrantRequest;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -17,10 +17,10 @@ import org.springframework.util.StringUtils;
 import java.sql.Timestamp;
 import java.time.Instant;
 import java.util.ArrayList;
-import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -35,6 +35,9 @@ import java.util.UUID;
  *   <li>a personal NONE wins over everything; otherwise max(base, personal)</li>
  *   <li>ancestors of visible menus get level 1</li>
  * </ol>
+ *
+ * <p>ACTION grants can be scoped to one server (方案 C): MENU rows are global,
+ * ACTION rows apply to their SERVER_ID (empty = every server).
  */
 @Slf4j
 @Service
@@ -49,33 +52,29 @@ public class AccessGrantService {
     private static final Set<String> SUBJECT_TYPES = Set.of("USER", "GROUP", "EVERYONE");
 
     private final JdbcTemplate controlJdbcTemplate;
+    private final ControlDao controlDao;
     private final GroupResolver groupResolver;
     private final AccessEpochService accessEpochService;
+    private final ServerProperties serverProperties;
 
     public List<Map<String, Object>> enabledMenus() {
-        try {
-            return controlJdbcTemplate.queryForList(
-                    "SELECT MENU_KEY, PARENT_KEY, TITLE_KEY, PATH, ICON, SORT_NO, ZONE, MENU_TYPE,"
-                            + " REQUIRES_WRITE_GROUP"
-                            + " FROM MENU WHERE ENABLED = 'Y' ORDER BY SORT_NO, MENU_KEY");
-        } catch (DataAccessException e) {
-            return Collections.emptyList();
-        }
+        return controlDao.enabledMenus();
     }
 
     public boolean aclConfigured() {
-        try {
-            Long count = controlJdbcTemplate.queryForObject(
-                    "SELECT COUNT(*) FROM ACCESS_GRANT WHERE STATUS = 'ACTIVE'"
-                            + " AND (EXPIRY_AT IS NULL OR EXPIRY_AT > CURRENT_TIMESTAMP)", Long.class);
-            return count != null && count > 0;
-        } catch (DataAccessException e) {
-            return false;
-        }
+        return controlDao.aclConfigured();
     }
 
     public Map<String, Integer> effectiveLevels(String username) {
-        String user = username == null ? "" : username.trim().toUpperCase();
+        return effectiveLevelsFor(ServerContext.get(), username);
+    }
+
+    /**
+     * Effective level per menu for one server. ACTION grants of other servers
+     * are ignored; MENU grants are global.
+     */
+    public Map<String, Integer> effectiveLevelsFor(String serverId, String username) {
+        String user = username == null ? "" : username.trim().toUpperCase(Locale.ROOT);
         List<Map<String, Object>> menus = enabledMenus();
         Map<String, Integer> levels = new LinkedHashMap<>();
         menus.forEach(menu -> levels.put(String.valueOf(menu.get("MENU_KEY")), 0));
@@ -83,19 +82,19 @@ public class AccessGrantService {
             return levels;
         }
 
-        List<Map<String, Object>> grants = activeGrants();
-        List<String> groups = groupResolver.groupsOf(ServerContext.get(), user);
+        List<Map<String, Object>> grants = controlDao.activeGrants();
+        List<String> groups = groupsFor(serverId, user);
 
         for (String menuKey : new ArrayList<>(levels.keySet())) {
             int base = 0;
-            base = Math.max(base, cap(grants, "EVERYONE", "*", menuKey));
-            base = Math.max(base, cap(grants, "EVERYONE", menuKey, menuKey));
+            base = Math.max(base, cap(grants, "EVERYONE", "*", menuKey, serverId));
+            base = Math.max(base, cap(grants, "EVERYONE", menuKey, menuKey, serverId));
             for (String group : groups) {
-                base = Math.max(base, cap(grants, "GROUP", group, menuKey));
+                base = Math.max(base, cap(grants, "GROUP", group, menuKey, serverId));
             }
 
-            int personalWildcard = cap(grants, "USER", user, "*");
-            int personalExact = cap(grants, "USER", user, menuKey);
+            int personalWildcard = cap(grants, "USER", user, "*", serverId);
+            int personalExact = cap(grants, "USER", user, menuKey, serverId);
 
             int level;
             if (personalWildcard == 0 || personalExact == 0) {
@@ -108,6 +107,21 @@ public class AccessGrantService {
 
         inheritToAncestors(menus, levels);
         return levels;
+    }
+
+    /**
+     * Group lookup can fail (IBM i unreachable, server not registered). Group
+     * grants are then skipped, while EVERYONE and personal (global) grants
+     * still apply.
+     */
+    private List<String> groupsFor(String serverId, String user) {
+        try {
+            return groupResolver.groupsOf(serverId, user);
+        } catch (RuntimeException e) {
+            log.warn("Group resolution failed for {} on {}; evaluating without groups: {}",
+                    user, serverId, e.getMessage());
+            return List.of();
+        }
     }
 
     private void inheritToAncestors(List<Map<String, Object>> menus, Map<String, Integer> levels) {
@@ -131,12 +145,14 @@ public class AccessGrantService {
     /**
      * @return 2 for USE, 1 for VIEW, 0 for NONE, -1 when no grant exists.
      */
-    private int cap(List<Map<String, Object>> grants, String subjectType, String subjectId, String menuKey) {
+    private int cap(List<Map<String, Object>> grants, String subjectType, String subjectId,
+                    String menuKey, String serverId) {
         int result = -1;
         for (Map<String, Object> grant : grants) {
             if (!subjectType.equalsIgnoreCase(String.valueOf(grant.get("SUBJECT_TYPE")))
                     || !subjectId.equalsIgnoreCase(String.valueOf(grant.get("SUBJECT_ID")))
-                    || !menuKey.equalsIgnoreCase(String.valueOf(grant.get("MENU_KEY")))) {
+                    || !menuKey.equalsIgnoreCase(String.valueOf(grant.get("MENU_KEY")))
+                    || !GrantScope.appliesToServer(grant, serverId)) {
                 continue;
             }
             String cap = String.valueOf(grant.get("CAP"));
@@ -146,26 +162,15 @@ public class AccessGrantService {
         return result;
     }
 
-    private List<Map<String, Object>> activeGrants() {
-        try {
-            return controlJdbcTemplate.queryForList(
-                    "SELECT SUBJECT_TYPE, SUBJECT_ID, MENU_KEY, CAP FROM ACCESS_GRANT"
-                            + " WHERE STATUS = 'ACTIVE'"
-                            + " AND (EXPIRY_AT IS NULL OR EXPIRY_AT > CURRENT_TIMESTAMP)");
-        } catch (DataAccessException e) {
-            return Collections.emptyList();
-        }
-    }
-
     /* ------------------------------------------------------------------ */
     /* Administration                                                      */
     /* ------------------------------------------------------------------ */
 
     public List<Map<String, Object>> listGrants() {
         return controlJdbcTemplate.queryForList(
-                "SELECT ID, SUBJECT_TYPE, SUBJECT_ID, MENU_KEY, CAP, SOURCE, STATUS, REASON,"
+                "SELECT ID, SUBJECT_TYPE, SUBJECT_ID, MENU_KEY, SERVER_ID, CAP, SOURCE, STATUS, REASON,"
                         + " EXPIRY_AT, CREATED_AT, UPDATED_AT FROM ACCESS_GRANT"
-                        + " ORDER BY SUBJECT_TYPE, SUBJECT_ID, MENU_KEY");
+                        + " ORDER BY SUBJECT_TYPE, SUBJECT_ID, MENU_KEY, SERVER_ID");
     }
 
     @Transactional("controlTransactionManager")
@@ -174,6 +179,7 @@ public class AccessGrantService {
         String subjectId = normalize(request.getSubjectId(), "subjectId");
         String menuKey = normalize(request.getMenuKey(), "menuKey");
         String cap = normalize(request.getCap(), "cap");
+        String serverId = scope(request.getServerId(), menuKey);
 
         if (!SUBJECT_TYPES.contains(subjectType)) {
             throw new ApiException(ErrorCode.INVALID_REQUEST, "subjectType must be USER, GROUP or EVERYONE");
@@ -193,17 +199,18 @@ public class AccessGrantService {
         Timestamp expiry = request.getExpiryAt() == null ? null : Timestamp.from(request.getExpiryAt());
 
         List<Map<String, Object>> existing = controlJdbcTemplate.queryForList(
-                "SELECT ID FROM ACCESS_GRANT WHERE SUBJECT_TYPE = ? AND SUBJECT_ID = ? AND MENU_KEY = ?",
-                subjectType, subjectId, menuKey);
+                "SELECT ID FROM ACCESS_GRANT WHERE SUBJECT_TYPE = ? AND SUBJECT_ID = ?"
+                        + " AND MENU_KEY = ? AND SERVER_ID = ?",
+                subjectType, subjectId, menuKey, serverId);
 
         String id;
         if (existing.isEmpty()) {
             id = UUID.randomUUID().toString();
             controlJdbcTemplate.update(
-                    "INSERT INTO ACCESS_GRANT (ID, SUBJECT_TYPE, SUBJECT_ID, MENU_KEY, CAP, SOURCE,"
-                            + " STATUS, REASON, EXPIRY_AT, CREATED_AT, UPDATED_AT)"
-                            + " VALUES (?,?,?,?,?,?,?,?,?,?,?)",
-                    id, subjectType, subjectId, menuKey, cap, "ADMIN",
+                    "INSERT INTO ACCESS_GRANT (ID, SUBJECT_TYPE, SUBJECT_ID, MENU_KEY, SERVER_ID, CAP,"
+                            + " SOURCE, STATUS, REASON, EXPIRY_AT, CREATED_AT, UPDATED_AT)"
+                            + " VALUES (?,?,?,?,?,?,?,?,?,?,?,?)",
+                    id, subjectType, subjectId, menuKey, serverId, cap, "ADMIN",
                     "ACTIVE", request.getReason(), expiry, now, now);
         } else {
             id = String.valueOf(existing.get(0).get("ID"));
@@ -213,8 +220,8 @@ public class AccessGrantService {
                     cap, request.getReason(), expiry, now, id);
         }
 
-        log.info("audit access-grant admin={} subject={}:{} menu={} cap={}",
-                admin, subjectType, subjectId, menuKey, cap);
+        log.info("audit access-grant admin={} subject={}:{} menu={} server={} cap={}",
+                admin, subjectType, subjectId, menuKey, serverId, cap);
         accessEpochService.bump();
 
         Map<String, Object> result = new LinkedHashMap<>();
@@ -222,6 +229,7 @@ public class AccessGrantService {
         result.put("subjectType", subjectType);
         result.put("subjectId", subjectId);
         result.put("menuKey", menuKey);
+        result.put("serverId", serverId);
         result.put("cap", cap);
         return result;
     }
@@ -239,22 +247,25 @@ public class AccessGrantService {
     }
 
     /**
-     * Grants USE for an approved access request (SOURCE=SELF).
+     * Grants USE for an approved access request (SOURCE=SELF). ACTION grants
+     * keep the server of the request; MENU grants stay global.
      */
     @Transactional("controlTransactionManager")
-    public String grantUseForRequest(String username, String menuKey, String reason) {
+    public String grantUseForRequest(String username, String menuKey, String serverId, String reason) {
+        String scope = scope(serverId, menuKey);
         Timestamp now = Timestamp.from(Instant.now());
         List<Map<String, Object>> existing = controlJdbcTemplate.queryForList(
-                "SELECT ID FROM ACCESS_GRANT WHERE SUBJECT_TYPE = 'USER' AND SUBJECT_ID = ? AND MENU_KEY = ?",
-                username, menuKey);
+                "SELECT ID FROM ACCESS_GRANT WHERE SUBJECT_TYPE = 'USER' AND SUBJECT_ID = ?"
+                        + " AND MENU_KEY = ? AND SERVER_ID = ?",
+                username, menuKey, scope);
 
         String id;
         if (existing.isEmpty()) {
             id = UUID.randomUUID().toString();
             controlJdbcTemplate.update(
-                    "INSERT INTO ACCESS_GRANT (ID, SUBJECT_TYPE, SUBJECT_ID, MENU_KEY, CAP, SOURCE,"
-                            + " STATUS, REASON, CREATED_AT, UPDATED_AT) VALUES (?,?,?,?,?,?,?,?,?,?)",
-                    id, "USER", username, menuKey, CAP_USE, "SELF", "ACTIVE", reason, now, now);
+                    "INSERT INTO ACCESS_GRANT (ID, SUBJECT_TYPE, SUBJECT_ID, MENU_KEY, SERVER_ID, CAP,"
+                            + " SOURCE, STATUS, REASON, CREATED_AT, UPDATED_AT) VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+                    id, "USER", username, menuKey, scope, CAP_USE, "SELF", "ACTIVE", reason, now, now);
         } else {
             id = String.valueOf(existing.get(0).get("ID"));
             controlJdbcTemplate.update(
@@ -268,8 +279,6 @@ public class AccessGrantService {
 
     /**
      * Applies the same grant to every subject/menu combination.
-     * Note: the control datasource has no transaction manager, so a failure
-     * mid-way leaves earlier rows applied (they are individually valid).
      */
     @Transactional("controlTransactionManager")
     public int batchUpsert(BatchGrantRequest request, String admin) {
@@ -284,6 +293,7 @@ public class AccessGrantService {
                 single.setSubjectType(request.getSubjectType());
                 single.setSubjectId(subjectId);
                 single.setMenuKey(menuKey);
+                single.setServerId(request.getServerId());
                 single.setCap(request.getCap());
                 single.setReason(request.getReason());
                 single.setExpiryAt(request.getExpiryAt());
@@ -295,18 +305,31 @@ public class AccessGrantService {
     }
 
     /**
-     * Revokes a personal grant after an approved revoke request.
+     * Revokes a personal grant after an approved revoke request. The grant of
+     * the request server is preferred, then a global one.
      */
     @Transactional("controlTransactionManager")
-    public String revokePersonalGrant(String username, String menuKey, String reason) {
-        List<Map<String, Object>> existing = controlJdbcTemplate.queryForList(
-                "SELECT ID FROM ACCESS_GRANT WHERE SUBJECT_TYPE = 'USER' AND SUBJECT_ID = ?"
-                        + " AND MENU_KEY = ? AND STATUS = 'ACTIVE' AND CAP <> 'NONE'",
-                username, menuKey);
-        if (existing.isEmpty()) {
+    public String revokePersonalGrant(String username, String menuKey, String serverId, String reason) {
+        String preferred = scope(serverId, menuKey);
+        List<Map<String, Object>> candidates = new ArrayList<>();
+        for (Map<String, Object> grant : controlDao.personalActiveGrants(username)) {
+            if (menuKey.equalsIgnoreCase(String.valueOf(grant.get("MENU_KEY")))
+                    && GrantScope.appliesToServer(grant, serverId)) {
+                candidates.add(grant);
+            }
+        }
+        if (candidates.isEmpty()) {
             throw new ApiException(ErrorCode.INVALID_REQUEST, "No personal grant to revoke");
         }
-        String id = String.valueOf(existing.get(0).get("ID"));
+        Map<String, Object> chosen = candidates.get(0);
+        for (Map<String, Object> candidate : candidates) {
+            if (GrantScope.server(candidate).equalsIgnoreCase(preferred)) {
+                chosen = candidate;
+                break;
+            }
+        }
+
+        String id = String.valueOf(chosen.get("ID"));
         controlJdbcTemplate.update(
                 "UPDATE ACCESS_GRANT SET STATUS = 'REVOKED', REASON = ?, UPDATED_AT = ? WHERE ID = ?",
                 reason, Timestamp.from(Instant.now()), id);
@@ -314,10 +337,34 @@ public class AccessGrantService {
         return id;
     }
 
+    /**
+     * Normalizes the server scope: MENU rows (and the wildcard) are always
+     * global; ACTION rows may target one configured server.
+     */
+    private String scope(String serverId, String menuKey) {
+        if (!isActionMenu(menuKey) || !StringUtils.hasText(serverId)) {
+            return GrantScope.ALL_SERVERS;
+        }
+        String id = serverId.trim().toUpperCase(Locale.ROOT);
+        if (!serverProperties.getServers().containsKey(id)) {
+            throw new ApiException(ErrorCode.INVALID_REQUEST, "Unknown server: " + id);
+        }
+        return id;
+    }
+
+    private boolean isActionMenu(String menuKey) {
+        if ("*".equals(menuKey)) {
+            return false;
+        }
+        return enabledMenus().stream()
+                .filter(menu -> menuKey.equalsIgnoreCase(String.valueOf(menu.get("MENU_KEY"))))
+                .anyMatch(menu -> "ACTION".equalsIgnoreCase(String.valueOf(menu.get("MENU_TYPE"))));
+    }
+
     private String normalize(String value, String field) {
         if (!StringUtils.hasText(value)) {
             throw new ApiException(ErrorCode.INVALID_REQUEST, field + " is required");
         }
-        return value.trim().toUpperCase();
+        return value.trim().toUpperCase(Locale.ROOT);
     }
 }

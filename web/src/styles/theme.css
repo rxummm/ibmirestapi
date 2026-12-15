@@ -51,7 +51,8 @@ html[data-theme='cyan'] {
 }
 
 /* ---- 语义变量 + Element Plus 主色映射：亮色 ---- */
-:root {
+/* 提高特异性（:root:root）以压过按需注入的 Element 样式 */
+:root:root {
   --app-primary: var(--rx-primary);
   --app-primary-soft: color-mix(in srgb, var(--rx-primary) 12%, transparent);
   --app-success: #67c23a;
@@ -66,6 +67,11 @@ html[data-theme='cyan'] {
   --el-color-primary-light-8: color-mix(in srgb, var(--rx-primary) 20%, white);
   --el-color-primary-light-9: color-mix(in srgb, var(--rx-primary) 10%, white);
   --el-color-primary-dark-2: color-mix(in srgb, var(--rx-primary) 80%, black);
+  /* 文本色映射到 --app-*：占位符也保证白底 ≥ 4.5:1（#70747c ≈ 4.7:1） */
+  --el-text-color-primary: var(--app-text);
+  --el-text-color-regular: var(--app-text-regular);
+  --el-text-color-secondary: var(--app-text-muted);
+  --el-text-color-placeholder: #70747c;
 
   --app-bg: #f5f7fa;
   --app-card-bg: #ffffff;
@@ -73,7 +79,8 @@ html[data-theme='cyan'] {
   --app-text: #303133;
   --app-text-regular: #606266;
   --app-text-secondary: #606266;
-  --app-text-muted: #909399;
+  /* WCAG AA：白底对比度约 5.1:1（原 #909399 仅 3.1:1） */
+  --app-text-muted: #6b6e76;
   --app-text-on-primary: #ffffff;
   --app-border: #e4e7ed;
   --app-border-light: #ebeef5;
@@ -110,6 +117,10 @@ html[data-theme='cyan'] {
   --app-space-3: 12px;
   --app-space-4: 16px;
 
+  /* 动画节奏：交互反馈用 fast，布局/面板变化用 base */
+  --app-transition-fast: 150ms ease-out;
+  --app-transition-base: 200ms ease-out;
+
   --app-radius-sm: 4px;
   --app-radius-md: 6px;
   --app-radius-lg: 10px;
@@ -122,7 +133,8 @@ html[data-theme='cyan'] {
 }
 
 /* ---- 语义变量：暗色 ---- */
-html.dark {
+/* 提高特异性（html.dark.dark）以压过按需注入的 Element 暗色样式 */
+html.dark.dark {
   color-scheme: dark;
 
   --el-color-primary: var(--rx-primary);
@@ -132,6 +144,7 @@ html.dark {
   --el-color-primary-light-8: color-mix(in srgb, var(--rx-primary) 20%, #141414);
   --el-color-primary-light-9: color-mix(in srgb, var(--rx-primary) 10%, #141414);
   --el-color-primary-dark-2: color-mix(in srgb, var(--rx-primary) 80%, black);
+  --el-text-color-placeholder: var(--app-text-muted);
 
   --app-bg: #141414;
   --app-card-bg: #1d1e1f;
@@ -139,6 +152,7 @@ html.dark {
   --app-text: #e5eaf3;
   --app-text-regular: #cfd3dc;
   --app-text-secondary: #cfd3dc;
+  /* WCAG AA：深色卡片 #1d1e1f 上对比度约 5.2:1 */
   --app-text-muted: #8d9095;
   --app-text-on-primary: #ffffff;
   --app-border: #414243;

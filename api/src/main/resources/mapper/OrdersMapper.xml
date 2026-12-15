@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN"
+        "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<!--
+  订单 XML mapper（试点）：
+  - 表名用逻辑名 ORDERS，由 MyBatis-Plus 的 DynamicTableNameInnerInterceptor
+    按 app.tables.orders 替换为完整库名；
+  - 复杂条件用 <if> 拼装，分页支持 OFFSET 与 keyset 游标两种模式。
+-->
+<mapper namespace="com.example.ibmirestapi.module.orders.OrdersMapper">
+
+  <sql id="filters">
+    <where>
+      <if test="q.status != null and q.status != ''">AND STATUS = #{q.status}</if>
+      <if test="q.customerId != null">AND CUSTOMER_ID = #{q.customerId}</if>
+      <if test="q.orderId != null">AND ORDER_ID = #{q.orderId}</if>
+      <if test="q.minAmount != null">AND AMOUNT &gt;= #{q.minAmount}</if>
+      <if test="q.maxAmount != null">AND AMOUNT &lt;= #{q.maxAmount}</if>
+      <if test="q.afterOrderId != null">AND ORDER_ID &gt; #{q.afterOrderId}</if>
+    </where>
+  </sql>
+
+  <select id="countOrders" resultType="long">
+    SELECT COUNT(*) FROM ORDERS
+    <include refid="filters"/>
+  </select>
+
+  <select id="selectOrders" resultType="com.example.ibmirestapi.module.orders.Order">
+    SELECT ORDER_ID, CUSTOMER_ID, STATUS, AMOUNT, CREATED_AT, VERSION
+    FROM ORDERS
+    <include refid="filters"/>
+    ORDER BY ORDER_ID
+    <choose>
+      <when test="q.offset != null">
+        OFFSET #{q.offset} ROWS FETCH NEXT #{q.size} ROWS ONLY
+      </when>
+      <otherwise>
+        FETCH NEXT #{q.size} ROWS ONLY
+      </otherwise>
+    </choose>
+  </select>
+</mapper>

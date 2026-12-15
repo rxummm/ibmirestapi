@@ -41,6 +41,21 @@ for (const file of walk(path.join(root, 'src'))) {
   }
 }
 
+/*
+ * 后端下发的 MENU.TITLE_KEY 不在源码的 t() 调用里，这里读取与前端共用的
+ * src/constants/backendMenuKeys.ts（按字符串字面量解析），一并做缺失校验。
+ */
+const backendKeysFile = path.join(root, 'src/constants/backendMenuKeys.ts')
+const backendKeysSource = fs.readFileSync(backendKeysFile, 'utf8')
+const backendKeysBlock =
+  /BACKEND_MENU_TITLE_KEYS\s*=\s*\[([\s\S]*?)\]/.exec(backendKeysSource)?.[1] ?? ''
+const backendKeys = [...backendKeysBlock.matchAll(/'([^']+)'/g)].map((match) => match[1])
+if (!backendKeys.length) {
+  console.error('无法从 src/constants/backendMenuKeys.ts 解析后端菜单 key')
+  process.exit(1)
+}
+for (const key of backendKeys) keys.add(key)
+
 const missing = []
 for (const key of keys) {
   for (const locale of locales) {

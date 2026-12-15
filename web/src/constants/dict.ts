@@ -29,6 +29,17 @@ export const DICTS: Record<string, DictOption[]> = {
     { value: 'SHIPPED', labelKey: 'tools.modules.status.SHIPPED', type: 'warning' },
     { value: 'CLOSED', labelKey: 'tools.modules.status.CLOSED', type: 'info' },
   ],
+  // 权限管理：主体类型与权限级别（筛选与表单共用）。
+  ACCESS_SUBJECT_TYPE: [
+    { value: 'USER', labelKey: 'access.subjectType.USER' },
+    { value: 'GROUP', labelKey: 'access.subjectType.GROUP' },
+    { value: 'EVERYONE', labelKey: 'access.subjectType.EVERYONE' },
+  ],
+  ACCESS_CAP: [
+    { value: 'USE', labelKey: 'access.cap.USE', type: 'success' },
+    { value: 'VIEW', labelKey: 'access.cap.VIEW', type: 'warning' },
+    { value: 'NONE', labelKey: 'access.cap.NONE', type: 'info' },
+  ],
 }
 
 /** HTTP 方法 → el-tag 语义类型（审计日志、接口测试等复用）。 */

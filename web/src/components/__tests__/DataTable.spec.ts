@@ -3,7 +3,8 @@ import { mount } from '@vue/test-utils'
 import { h, nextTick } from 'vue'
 import DataTable from '../DataTable.vue'
 import { i18n } from '../../i18n'
-import { tablePrefKey } from '../../constants/storageKeys'
+import { STORAGE_KEYS, tablePrefKey } from '../../constants/storageKeys'
+import { setTableDensity } from '../../composables/usePreferences'
 
 const ElCardStub = {
   name: 'ElCard',
@@ -13,8 +14,17 @@ const ElCardStub = {
 
 const ElTableStub = {
   name: 'ElTable',
-  props: ['data', 'rowKey', 'size', 'stripe', 'border'],
-  emits: ['selection-change', 'header-dragend'],
+  props: [
+    'data',
+    'rowKey',
+    'size',
+    'stripe',
+    'border',
+    'height',
+    'maxHeight',
+    'headerSticky',
+  ],
+  emits: ['selection-change', 'header-dragend', 'row-click', 'row-dblclick'],
   template: '<div class="table-stub"><slot /><slot name="empty" /></div>',
 }
 
@@ -79,11 +89,12 @@ describe('DataTable', () => {
 
     expect(buttons[1].classes()).toContain('is-active')
     expect(wrapper.findComponent(ElTableStub).props('size')).toBe('small')
-    expect(localStorage.getItem(tablePrefKey('unit-table', 'density'))).toBe('compact')
+    // 行密度是全局偏好，不再按表格单独持久化。
+    expect(localStorage.getItem(STORAGE_KEYS.tableDensity)).toBe('compact')
   })
 
-  it('restores a persisted compact density', () => {
-    localStorage.setItem(tablePrefKey('unit-table', 'density'), 'compact')
+  it('follows the global compact density', () => {
+    setTableDensity('compact')
     const wrapper = mountTable({ columns: [], storageKey: 'unit-table' })
     expect(wrapper.findComponent(ElTableStub).props('size')).toBe('small')
   })
@@ -114,5 +125,31 @@ describe('DataTable', () => {
       { empty: () => h('button', { class: 'empty-action' }, 'create') },
     )
     expect(wrapper.find('.empty-action').exists()).toBe(true)
+  })
+
+  it('re-emits row double click events', async () => {
+    const wrapper = mountTable({ columns: [] })
+
+    wrapper.findComponent(ElTableStub).vm.$emit('row-dblclick', { id: 1 })
+    await nextTick()
+
+    expect(wrapper.emitted('row-dblclick')).toEqual([[{ id: 1 }]])
+  })
+
+  it('passes height / max-height and enables the sticky header', () => {
+    const wrapper = mountTable({ columns: [], height: 360, maxHeight: 480 })
+    const table = wrapper.findComponent(ElTableStub)
+
+    expect(table.props('height')).toBe(360)
+    expect(table.props('maxHeight')).toBe(480)
+    expect(table.props('headerSticky')).toBe(true)
+    expect(wrapper.find('.data-table--fixed-header').exists()).toBe(true)
+  })
+
+  it('leaves the header non-sticky without a height', () => {
+    const wrapper = mountTable({ columns: [] })
+
+    expect(wrapper.findComponent(ElTableStub).props('headerSticky')).toBe(false)
+    expect(wrapper.find('.data-table--fixed-header').exists()).toBe(false)
   })
 })

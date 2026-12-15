@@ -34,6 +34,7 @@ import java.util.UUID;
 public class AccessRequestService {
 
     private final JdbcTemplate controlJdbcTemplate;
+    private final ControlDao controlDao;
     private final AccessGrantService accessGrantService;
     private final MenuService menuService;
     private final ApproverService approverService;
@@ -42,7 +43,7 @@ public class AccessRequestService {
 
     public List<Map<String, Object>> catalog(String username, String serverId) {
         Map<String, Integer> levels = menuService.levelsFor(serverId, username);
-        Set<String> banned = personallyBanned(username);
+        Set<String> banned = personallyBanned(username, serverId);
 
         List<Map<String, Object>> result = new ArrayList<>();
         for (Map<String, Object> menu : accessGrantService.enabledMenus()) {
@@ -77,15 +78,15 @@ public class AccessRequestService {
         if (!type.equals("GRANT") && !type.equals("REVOKE")) {
             throw new ApiException(ErrorCode.INVALID_REQUEST, "requestType must be GRANT or REVOKE");
         }
-        int level = accessGrantService.effectiveLevels(user).getOrDefault(menu, 0);
+        int level = accessGrantService.effectiveLevelsFor(serverId, user).getOrDefault(menu, 0);
         if (type.equals("GRANT")) {
-            if (personallyBanned(user).contains(menu)) {
+            if (personallyBanned(user, serverId).contains(menu)) {
                 throw new ApiException(ErrorCode.RESET_NOT_ALLOWED, "该菜单已被禁止，无法申请");
             }
             if (level >= 2) {
                 throw new ApiException(ErrorCode.INVALID_REQUEST, "该菜单已经可用");
             }
-        } else if (!hasPersonalGrant(user, menu)) {
+        } else if (!hasPersonalGrant(user, menu, serverId)) {
             throw new ApiException(ErrorCode.INVALID_REQUEST, "当前没有个人授权可取消");
         }
 
@@ -119,10 +120,10 @@ public class AccessRequestService {
      */
     public List<Map<String, Object>> granted(String username) {
         String user = username.toUpperCase();
-        Set<String> personal = new HashSet<>(controlJdbcTemplate.queryForList(
-                "SELECT MENU_KEY FROM ACCESS_GRANT WHERE SUBJECT_TYPE = 'USER' AND SUBJECT_ID = ?"
-                        + " AND STATUS = 'ACTIVE' AND CAP <> 'NONE'",
-                String.class, user));
+        Set<String> personal = new HashSet<>();
+        for (Map<String, Object> grant : controlDao.personalActiveGrants(user)) {
+            personal.add(String.valueOf(grant.get("MENU_KEY")).toUpperCase());
+        }
         if (personal.isEmpty()) {
             return Collections.emptyList();
         }
@@ -183,14 +184,17 @@ public class AccessRequestService {
         Map<String, Object> request = pending(id);
         String username = String.valueOf(request.get("USERNAME"));
         String menuKey = String.valueOf(request.get("MENU_KEY"));
+        String serverId = request.get("SERVER_ID") == null ? null : String.valueOf(request.get("SERVER_ID"));
         approverService.requireCanDecide(admin, menuKey, username);
 
         String type = request.get("REQUEST_TYPE") == null ? "GRANT" : String.valueOf(request.get("REQUEST_TYPE"));
         String grantId;
         if ("REVOKE".equalsIgnoreCase(type)) {
-            grantId = accessGrantService.revokePersonalGrant(username, menuKey, "Revoke request " + id);
+            grantId = accessGrantService.revokePersonalGrant(
+                    username, menuKey, serverId, "Revoke request " + id);
         } else {
-            grantId = accessGrantService.grantUseForRequest(username, menuKey, "Approved request " + id);
+            grantId = accessGrantService.grantUseForRequest(
+                    username, menuKey, serverId, "Approved request " + id);
         }
         int updated = controlJdbcTemplate.update(
                 "UPDATE ACCESS_REQUEST SET STATUS = 'APPROVED', APPROVER = ?, APPROVE_NOTE = ?,"
@@ -274,18 +278,23 @@ public class AccessRequestService {
         return rows.get(0);
     }
 
-    private Set<String> personallyBanned(String username) {
-        return new HashSet<>(controlJdbcTemplate.queryForList(
-                "SELECT MENU_KEY FROM ACCESS_GRANT WHERE SUBJECT_TYPE = 'USER' AND SUBJECT_ID = ?"
-                        + " AND CAP = 'NONE' AND STATUS = 'ACTIVE'",
-                String.class, username.toUpperCase()));
+    private Set<String> personallyBanned(String username, String serverId) {
+        Set<String> banned = new HashSet<>();
+        for (Map<String, Object> grant : controlDao.personalNoneGrants(username.toUpperCase())) {
+            if (GrantScope.appliesToServer(grant, serverId)) {
+                banned.add(String.valueOf(grant.get("MENU_KEY")).toUpperCase());
+            }
+        }
+        return banned;
     }
 
-    private boolean hasPersonalGrant(String user, String menuKey) {
-        Long count = controlJdbcTemplate.queryForObject(
-                "SELECT COUNT(*) FROM ACCESS_GRANT WHERE SUBJECT_TYPE = 'USER' AND SUBJECT_ID = ?"
-                        + " AND MENU_KEY = ? AND STATUS = 'ACTIVE' AND CAP <> 'NONE'",
-                Long.class, user, menuKey);
-        return count != null && count > 0;
+    private boolean hasPersonalGrant(String user, String menuKey, String serverId) {
+        for (Map<String, Object> grant : controlDao.personalActiveGrants(user)) {
+            if (menuKey.equalsIgnoreCase(String.valueOf(grant.get("MENU_KEY")))
+                    && GrantScope.appliesToServer(grant, serverId)) {
+                return true;
+            }
+        }
+        return false;
     }
 }

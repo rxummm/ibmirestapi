@@ -3,44 +3,20 @@ import { computed, onBeforeUnmount, onMounted, ref, watch, type Component } from
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import {
-  ArrowDown,
-  Brush,
-  Check,
-  CircleCheckFilled,
-  Close,
-  Cpu,
-  DataAnalysis,
-  Document,
-  DocumentChecked,
-  Expand,
-  Fold,
-  Folder,
-  FullScreen,
-  Guide,
-  HomeFilled,
-  InfoFilled,
-  Key,
-  Lock,
-  MagicStick,
-  Menu,
-  Monitor,
-  Moon,
-  QuestionFilled,
-  Search,
-  Sunny,
-  SwitchButton,
-  Tickets,
-  User,
-  UserFilled,
-} from '@element-plus/icons-vue'
+import { ArrowUp, CircleCheckFilled, Close } from '@element-plus/icons-vue'
 import { useAuthStore } from '../stores/auth'
 import { useTagsStore } from '../stores/tags'
-import TokenCountdown from '../components/TokenCountdown.vue'
-import TagsView from '../components/TagsView.vue'
 import TimeText from '../components/TimeText.vue'
 import CommandPalette from '../components/CommandPalette.vue'
+import AdminSidebar from '../components/layout/AdminSidebar.vue'
+import AdminHeader from '../components/layout/AdminHeader.vue'
 import { useTheme } from '../composables/useTheme'
+import { useTimeout } from '../composables/useTimeout'
+import { useOnlineStatus } from '../composables/useOnlineStatus'
+import {
+  broadcastSessionMessage,
+  useCrossTabSession,
+} from '../composables/useCrossTabSession'
 import { disablePreferenceSync, enablePreferenceSync } from '../composables/usePreferences'
 import { disableMfa, enrollMfa, verifyMfa } from '../api/user'
 import { setLocale } from '../i18n'
@@ -56,6 +32,43 @@ const router = useRouter()
 const { t, locale } = useI18n()
 const { isDark, themeColor, themeColors, toggleTheme, setThemeColor } = useTheme()
 
+/* ---------------- 多标签页会话同步 / 网络状态 ---------------- */
+// 监听其它标签页的登录态变化（退出 / 续期），组件卸载时由 composable 关闭通道。
+const { close: closeCrossTab } = useCrossTabSession()
+const { online, restored } = useOnlineStatus()
+
+/* ---------------- 主内容滚动：回到顶部 ---------------- */
+interface MainElementRef {
+  $el?: HTMLElement
+}
+
+const mainRef = ref<MainElementRef | null>(null)
+const showBackTop = ref<boolean>(false)
+
+function handleMainScroll(event: Event): void {
+  const el = event.target as HTMLElement | null
+  if (!el) return
+  // 滚动超过一屏才显示，避免短页面出现多余按钮。
+  showBackTop.value = el.scrollTop > el.clientHeight
+}
+
+function scrollToTop(): void {
+  const el = mainRef.value?.$el
+  if (!el) return
+  const reduceMotion =
+    typeof window.matchMedia === 'function' &&
+    window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  el.scrollTo({ top: 0, behavior: reduceMotion ? 'auto' : 'smooth' })
+}
+
+// 切页后滚动位置由路由/浏览器决定，先隐藏按钮，等下一次滚动事件再判断。
+watch(
+  () => route.fullPath,
+  () => {
+    showBackTop.value = false
+  },
+)
+
 /* ---------------- 侧边栏折叠（持久化） ---------------- */
 const collapsed = ref<boolean>(readString(STORAGE_KEYS.collapsed) === '1')
 watch(collapsed, (value: boolean) => writeString(STORAGE_KEYS.collapsed, value ? '1' : '0'))
@@ -66,9 +79,7 @@ function toggleCollapsed(): void {
 
 /* ---------------- 面包屑 ---------------- */
 const activeMenu = computed<string>(() => route.path)
-const currentTitle = computed<string>(() =>
-  route.meta.titleKey ? t(route.meta.titleKey) : '',
-)
+const currentTitle = computed<string>(() => (route.meta.titleKey ? t(route.meta.titleKey) : ''))
 const currentIcon = computed<Component | null>(() => MENU_ICONS[route.meta.icon as string] || null)
 
 function handleMenuSelect(index: string): void {
@@ -115,6 +126,7 @@ function toggleLocale(): void {
 
 /* ---------------- 当前管理员 ---------------- */
 const userInitial = computed<string>(() => auth.username?.charAt(0).toUpperCase() || '?')
+const serverId = computed<string>(() => auth.admin?.serverId || '')
 
 /* ---------------- 个人资料弹窗 ---------------- */
 const profileVisible = ref<boolean>(false)
@@ -137,7 +149,8 @@ const profileMenus = computed(() => {
   return router
     .getRoutes()
     .filter((item) => {
-      if (!item.path.startsWith('/admin') || !item.meta?.titleKey || item.meta?.hideTags) return false
+      if (!item.path.startsWith('/admin') || !item.meta?.titleKey || item.meta?.hideTags)
+        return false
       if (seen.has(item.path)) return false
       seen.add(item.path)
       return true
@@ -312,13 +325,13 @@ function handleUserCommand(command: string): void {
 }
 
 /* ---------------- 登录欢迎提示 ---------------- */
-let welcomeTimer: ReturnType<typeof setTimeout> | null = null
+const welcomeTimeout = useTimeout(() => auth.dismissWelcome(), 3000)
 watch(
   () => auth.welcome,
   (value) => {
-    if (welcomeTimer) clearTimeout(welcomeTimer)
+    welcomeTimeout.stop()
     if (value) {
-      welcomeTimer = setTimeout(() => auth.dismissWelcome(), 3000)
+      welcomeTimeout.start()
     }
   },
   { immediate: true },
@@ -336,6 +349,8 @@ async function handleLogout(): Promise<void> {
   }
   auth.clear()
   disablePreferenceSync()
+  // 其它标签页同步退出
+  broadcastSessionMessage({ type: 'logout' })
   // 退出时清空标签页，避免下一个登录用户看到上一个用户的标签
   tagsStore.clear()
   router.replace({ name: 'login' })
@@ -350,264 +365,65 @@ onMounted(() => {
 onBeforeUnmount(() => {
   document.removeEventListener('fullscreenchange', syncFullscreen)
   document.removeEventListener('keydown', handleGlobalKeydown)
-  if (welcomeTimer) clearTimeout(welcomeTimer)
+  closeCrossTab()
 })
 </script>
 
 <template>
   <el-container class="app-layout">
-    <el-aside :width="collapsed ? '64px' : '220px'" class="app-aside">
-      <div class="brand" @click="goHome">
-        <el-icon v-if="collapsed" :size="20"><Monitor /></el-icon>
-        <span v-else>{{ t('admin.brand') }}</span>
-      </div>
+    <a class="skip-link" href="#main-content">{{ t('common.skipToContent') }}</a>
 
-      <el-scrollbar class="menu-scroll">
-        <el-menu
-          class="app-menu"
-          :default-active="activeMenu"
-          :collapse="collapsed"
-          :collapse-transition="false"
-          unique-opened
-          @select="handleMenuSelect"
-        >
-          <el-menu-item index="/admin/dashboard">
-            <el-icon><DataAnalysis /></el-icon>
-            <template #title>{{ t('menu.dashboard') }}</template>
-          </el-menu-item>
-          <el-menu-item index="/admin/servers">
-            <el-icon><Monitor /></el-icon>
-            <template #title>{{ t('menu.servers') }}</template>
-          </el-menu-item>
-          <el-menu-item index="/admin/clients">
-            <el-icon><User /></el-icon>
-            <template #title>{{ t('menu.clients') }}</template>
-          </el-menu-item>
-          <el-menu-item index="/admin/token-tool">
-            <el-icon><MagicStick /></el-icon>
-            <template #title>{{ t('menu.tokenTool') }}</template>
-          </el-menu-item>
-          <el-sub-menu index="tools">
-            <template #title>
-              <el-icon><Folder /></el-icon>
-              <span>{{ t('menu.toolsGroup') }}</span>
-            </template>
-            <el-menu-item index="/admin/tools/data">
-              <el-icon><Search /></el-icon>
-              <template #title>{{ t('menu.data') }}</template>
-            </el-menu-item>
-            <el-menu-item index="/admin/tools/query">
-              <el-icon><Search /></el-icon>
-              <template #title>{{ t('menu.query') }}</template>
-            </el-menu-item>
-            <el-menu-item index="/admin/tools/modules">
-              <el-icon><Tickets /></el-icon>
-              <template #title>{{ t('menu.moduleTest') }}</template>
-            </el-menu-item>
-          </el-sub-menu>
-          <el-menu-item index="/admin/system">
-            <el-icon><Cpu /></el-icon>
-            <template #title>{{ t('menu.system') }}</template>
-          </el-menu-item>
-          <el-menu-item index="/admin/audit">
-            <el-icon><Document /></el-icon>
-            <template #title>{{ t('menu.audit') }}</template>
-          </el-menu-item>
-          <el-menu-item index="/admin/access">
-            <el-icon><Lock /></el-icon>
-            <template #title>{{ t('menu.access') }}</template>
-          </el-menu-item>
-          <el-menu-item index="/admin/menus">
-            <el-icon><Menu /></el-icon>
-            <template #title>{{ t('menu.menus') }}</template>
-          </el-menu-item>
-          <el-menu-item index="/admin/approvers">
-            <el-icon><UserFilled /></el-icon>
-            <template #title>{{ t('menu.approvers') }}</template>
-          </el-menu-item>
-          <el-menu-item index="/admin/access-requests">
-            <el-icon><DocumentChecked /></el-icon>
-            <template #title>{{ t('menu.accessRequests') }}</template>
-          </el-menu-item>
-          <el-menu-item index="/admin/password-reset">
-            <el-icon><Key /></el-icon>
-            <template #title>{{ t('menu.passwordReset') }}</template>
-          </el-menu-item>
-          <el-menu-item index="/admin/routes">
-            <el-icon><Guide /></el-icon>
-            <template #title>{{ t('menu.routes') }}</template>
-          </el-menu-item>
-          <el-menu-item index="/admin/help">
-            <el-icon><QuestionFilled /></el-icon>
-            <template #title>{{ t('menu.help') }}</template>
-          </el-menu-item>
-          <el-menu-item index="/admin/about">
-            <el-icon><InfoFilled /></el-icon>
-            <template #title>{{ t('menu.about') }}</template>
-          </el-menu-item>
-        </el-menu>
-      </el-scrollbar>
-    </el-aside>
+    <AdminSidebar
+      :collapsed="collapsed"
+      :active-menu="activeMenu"
+      @select="handleMenuSelect"
+      @home="goHome"
+    />
 
-    <el-container class="app-body">
-      <el-header class="app-header">
-        <div class="header-left">
-          <el-tooltip
-            :content="collapsed ? t('header.expand') : t('header.collapse')"
-            placement="bottom"
-          >
-            <button
-              type="button"
-              class="header-action-btn"
-              :aria-label="collapsed ? t('header.expand') : t('header.collapse')"
-              @click="toggleCollapsed"
-            >
-              <el-icon :size="18"><component :is="collapsed ? Expand : Fold" /></el-icon>
-            </button>
-          </el-tooltip>
+    <el-container class="app-body" direction="vertical">
+      <AdminHeader
+        :collapsed="collapsed"
+        :is-fullscreen="isFullscreen"
+        :is-dark="isDark"
+        :theme-color="themeColor"
+        :theme-colors="themeColors"
+        :current-title="currentTitle"
+        :current-icon="currentIcon"
+        :locale="locale"
+        :servers="auth.servers"
+        :username="auth.username"
+        :server-id="serverId"
+        :user-initial="userInitial"
+        @toggle-collapsed="toggleCollapsed"
+        @open-palette="paletteVisible = true"
+        @toggle-fullscreen="toggleFullscreen"
+        @set-theme-color="handleThemeColor"
+        @toggle-theme="toggleTheme"
+        @toggle-locale="toggleLocale"
+        @user-command="handleUserCommand"
+      />
 
-          <el-breadcrumb separator="/" class="breadcrumb">
-            <el-breadcrumb-item :to="{ name: 'servers' }">
-              <span class="breadcrumb-link">
-                <el-icon><HomeFilled /></el-icon>
-                <span>{{ t('header.home') }}</span>
-              </span>
-            </el-breadcrumb-item>
-            <el-breadcrumb-item v-if="currentTitle">
-              <span class="breadcrumb-link">
-                <el-icon v-if="currentIcon"><component :is="currentIcon" /></el-icon>
-                <span>{{ currentTitle }}</span>
-              </span>
-            </el-breadcrumb-item>
-          </el-breadcrumb>
-
-          <button
-            type="button"
-            class="header-search"
-            :aria-label="t('commandPalette.open')"
-            @click="paletteVisible = true"
-          >
-            <el-icon :size="14"><Search /></el-icon>
-            <span class="header-search__text">{{ t('commandPalette.open') }}</span>
-            <kbd class="header-search__kbd">Ctrl K</kbd>
-          </button>
-        </div>
-
-        <div class="header-right">
-          <el-tooltip :content="t('header.themeColor')" placement="bottom">
-            <el-dropdown trigger="click" @command="handleThemeColor">
-              <button
-                type="button"
-                class="header-action-btn"
-                :aria-label="t('header.themeColor')"
-              >
-                <el-icon :size="16"><Brush /></el-icon>
-              </button>
-              <template #dropdown>
-                <el-dropdown-menu>
-                  <el-dropdown-item
-                    v-for="option in themeColors"
-                    :key="option.name"
-                    :command="option.name"
-                  >
-                    <span class="theme-color-dot" :class="`theme-color-dot--${option.name}`" />
-                    <span :class="{ 'theme-active': themeColor === option.name }">
-                      {{ t(option.labelKey) }}
-                    </span>
-                    <el-icon v-if="themeColor === option.name" class="theme-checked">
-                      <Check />
-                    </el-icon>
-                  </el-dropdown-item>
-                </el-dropdown-menu>
-              </template>
-            </el-dropdown>
-          </el-tooltip>
-
-          <el-tooltip
-            :content="isDark ? t('header.light') : t('header.dark')"
-            placement="bottom"
-          >
-            <button
-              type="button"
-              class="header-action-btn"
-              :aria-label="isDark ? t('header.light') : t('header.dark')"
-              @click="toggleTheme"
-            >
-              <el-icon :size="16"><component :is="isDark ? Sunny : Moon" /></el-icon>
-            </button>
-          </el-tooltip>
-
-          <el-tooltip :content="t('header.language')" placement="bottom">
-            <button
-              type="button"
-              class="header-action-btn header-locale"
-              :aria-label="t('header.language')"
-              @click="toggleLocale"
-            >
-              <span>{{ locale === 'en-US' ? 'EN' : '中文' }}</span>
-            </button>
-          </el-tooltip>
-
-          <el-tooltip
-            :content="isFullscreen ? t('header.exitFullscreen') : t('header.fullscreen')"
-            placement="bottom"
-          >
-            <button
-              type="button"
-              class="header-action-btn"
-              :aria-label="isFullscreen ? t('header.exitFullscreen') : t('header.fullscreen')"
-              @click="toggleFullscreen"
-            >
-              <el-icon :size="16"><FullScreen /></el-icon>
-            </button>
-          </el-tooltip>
-
-          <el-tooltip placement="bottom">
-            <template #content>
-              <div v-for="server in auth.servers" :key="server">{{ server }}</div>
-              <div v-if="!auth.servers.length">-</div>
-            </template>
-            <span class="header-meta managed-count">
-              {{ t('header.managedServers') }} {{ auth.servers.length }}
-            </span>
-          </el-tooltip>
-
-          <TokenCountdown />
-
-          <el-dropdown trigger="click" @command="handleUserCommand">
-            <span class="user-dropdown">
-              <el-avatar :size="26" class="user-avatar">{{ userInitial }}</el-avatar>
-              <span class="header-user-name">{{ auth.username || '-' }}</span>
-              <el-icon :size="12"><ArrowDown /></el-icon>
-            </span>
-            <template #dropdown>
-              <el-dropdown-menu>
-                <el-dropdown-item disabled>
-                  <div class="user-meta">
-                    <div class="user-meta-name">{{ auth.username || '-' }}</div>
-                    <div class="user-meta-sub">
-                      {{ t('header.loginServer') }}: {{ auth.admin?.serverId || '-' }}
-                    </div>
-                    <div class="user-meta-sub">
-                      {{ t('header.managedServers') }}: {{ auth.servers.join(', ') || '-' }}
-                    </div>
-                  </div>
-                </el-dropdown-item>
-                <el-dropdown-item command="profile">
-                  <el-icon><User /></el-icon>{{ t('header.profile') }}
-                </el-dropdown-item>
-                <el-dropdown-item divided command="logout">
-                  <el-icon><SwitchButton /></el-icon>{{ t('header.logout') }}
-                </el-dropdown-item>
-              </el-dropdown-menu>
-            </template>
-          </el-dropdown>
-        </div>
-      </el-header>
+      <el-alert
+        v-if="!online || restored"
+        class="connection-alert"
+        :class="online ? 'connection-alert--restored' : 'connection-alert--offline'"
+        :title="online ? t('connection.restored') : t('connection.offline')"
+        :type="online ? 'success' : 'warning'"
+        :closable="false"
+        show-icon
+        aria-live="polite"
+      />
 
       <TagsView />
 
-      <el-main class="app-main">
+      <el-main
+        id="main-content"
+        ref="mainRef"
+        class="app-main"
+        role="main"
+        tabindex="-1"
+        @scroll.passive="handleMainScroll"
+      >
         <router-view v-slot="{ Component, route: currentRoute }">
           <keep-alive :include="tagsStore.cachedViews" :max="20">
             <component
@@ -617,10 +433,23 @@ onBeforeUnmount(() => {
           </keep-alive>
         </router-view>
       </el-main>
+
+      <Transition name="fade">
+        <button
+          v-if="showBackTop"
+          type="button"
+          class="back-to-top"
+          :aria-label="t('common.backToTop')"
+          :title="t('common.backToTop')"
+          @click="scrollToTop"
+        >
+          <el-icon><ArrowUp /></el-icon>
+        </button>
+      </Transition>
     </el-container>
 
     <Transition name="slide-right">
-      <div v-if="auth.welcome" class="welcome-toast" role="status">
+      <div v-if="auth.welcome" class="welcome-toast" role="status" aria-live="polite">
         <el-icon class="welcome-toast__icon"><CircleCheckFilled /></el-icon>
         <div class="welcome-toast__body">
           <div class="welcome-toast__title">{{ t('login.welcomeTitle') }}</div>
@@ -639,7 +468,7 @@ onBeforeUnmount(() => {
       </div>
     </Transition>
 
-    <el-dialog v-model="profileVisible" :title="t('profile.title')" width="560px">
+    <el-dialog v-model="profileVisible" :title="t('profile.title')" width="800px">
       <div v-loading="profileLoading" class="profile-body">
         <el-alert
           v-if="profileError"
@@ -647,7 +476,7 @@ onBeforeUnmount(() => {
           type="error"
           show-icon
           :closable="false"
-          class="mb16"
+          class="mb-3"
         />
 
         <el-descriptions :column="1" border size="small">
@@ -659,12 +488,7 @@ onBeforeUnmount(() => {
           </el-descriptions-item>
           <el-descriptions-item :label="t('profile.managedServers')">
             <div class="profile-tags">
-              <el-tag
-                v-for="server in auth.servers"
-                :key="server"
-                size="small"
-                effect="plain"
-              >
+              <el-tag v-for="server in auth.servers" :key="server" size="small" effect="plain">
                 {{ server }}
               </el-tag>
               <span v-if="!auth.servers.length">-</span>
@@ -719,7 +543,7 @@ onBeforeUnmount(() => {
             type="error"
             show-icon
             :closable="false"
-            class="mb16"
+            class="mb-3"
           />
 
           <template v-if="!mfaEnabled && !mfaSecret && !mfaOtpAuthUrl">
@@ -805,151 +629,6 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.breadcrumb-link {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-}
-
-.breadcrumb-link .el-icon {
-  font-size: var(--app-font-md);
-}
-
-.header-locale {
-  width: auto;
-  gap: 2px;
-  padding: 0 8px;
-  font-size: var(--app-font-sm);
-}
-
-.header-search {
-  display: inline-flex;
-  flex-shrink: 0;
-  align-items: center;
-  gap: 6px;
-  height: 30px;
-  padding: 0 8px;
-  border: 1px solid var(--app-border);
-  border-radius: var(--app-radius-md);
-  background: var(--app-hover-bg);
-  color: var(--app-text-muted);
-  font: inherit;
-  font-size: var(--app-font-xs);
-  cursor: pointer;
-  transition: border-color 0.15s, color 0.15s, background 0.15s;
-}
-
-.header-search:hover {
-  border-color: var(--app-primary);
-  background: var(--app-card-bg);
-  color: var(--app-primary);
-}
-
-.header-search__text {
-  white-space: nowrap;
-}
-
-.header-search__kbd {
-  padding: 0 4px;
-  border: 1px solid var(--app-border);
-  border-radius: var(--app-radius-sm);
-  background: var(--app-card-bg);
-  color: var(--app-text-muted);
-  font-family: inherit;
-  font-size: 11px;
-  line-height: 16px;
-}
-
-.theme-color-dot {
-  display: inline-block;
-  width: 14px;
-  height: 14px;
-  border-radius: 50%;
-  margin-right: 8px;
-  vertical-align: middle;
-  border: 1px solid var(--app-border);
-}
-
-.theme-active {
-  font-weight: 600;
-}
-
-.theme-checked {
-  margin-left: auto;
-  font-size: var(--app-font-md);
-  color: var(--app-primary);
-}
-
-.header-user {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
-}
-
-.user-avatar {
-  background: var(--app-primary);
-  color: var(--app-text-on-primary);
-  font-size: var(--app-font-xs);
-  flex-shrink: 0;
-}
-
-.header-user-name {
-  max-width: 100px;
-  overflow: hidden;
-  font-size: var(--app-font-sm);
-  color: var(--app-text-secondary);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.managed-servers {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  min-width: 0;
-  overflow: hidden;
-}
-
-.header-meta {
-  color: var(--app-text-muted);
-  font-size: var(--app-font-xs);
-  white-space: nowrap;
-}
-
-.managed-count {
-  cursor: default;
-}
-
-.user-dropdown {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 4px 8px;
-  border-radius: var(--app-radius-md);
-  cursor: pointer;
-  color: var(--app-text-secondary);
-  transition: background 0.15s;
-}
-
-.user-dropdown:hover {
-  background: var(--app-hover-bg);
-}
-
-.user-meta {
-  line-height: 1.6;
-}
-
-.user-meta-name {
-  font-weight: 600;
-  color: var(--app-text);
-}
-
-.user-meta-sub {
-  font-size: var(--app-font-xs);
-  color: var(--app-text-muted);
-}
-
 .welcome-toast {
   position: fixed;
   top: 72px;
@@ -960,7 +639,7 @@ onBeforeUnmount(() => {
   gap: 10px;
   width: 320px;
   max-width: calc(100vw - 32px);
-  padding: 14px 16px;
+  padding: 12px;
   background: var(--app-card-bg);
   border: 1px solid var(--app-border);
   border-radius: var(--app-radius-lg);
@@ -1112,33 +791,103 @@ onBeforeUnmount(() => {
   width: 140px;
 }
 
+/* ---------------- 跳过导航 ---------------- */
+.skip-link {
+  position: absolute;
+  top: -48px;
+  left: 8px;
+  z-index: calc(var(--app-z-context-menu) + 1);
+  padding: 6px 12px;
+  border-radius: 0 0 var(--app-radius-md) var(--app-radius-md);
+  background: var(--app-primary);
+  color: var(--app-text-on-primary);
+  font-size: var(--app-font-sm);
+  transition: top var(--app-transition-fast);
+}
+
+.skip-link:focus {
+  top: 0;
+}
+
+/* ---------------- 网络状态 ---------------- */
+.connection-alert {
+  flex-shrink: 0;
+  margin: 0;
+  padding: 4px 12px;
+  border-radius: 0;
+}
+
+.connection-alert.connection-alert--offline {
+  border-left: 3px solid var(--app-warning);
+  background-color: color-mix(in srgb, var(--app-warning) 14%, var(--app-card-bg));
+}
+
+.connection-alert.connection-alert--restored {
+  border-left: 3px solid var(--app-success);
+  background-color: color-mix(in srgb, var(--app-success) 14%, var(--app-card-bg));
+}
+
+.connection-alert :deep(.el-alert__title) {
+  color: var(--app-text);
+  font-size: var(--app-font-sm);
+}
+
+.connection-alert--offline :deep(.el-alert__icon) {
+  color: var(--app-warning);
+}
+
+.connection-alert--restored :deep(.el-alert__icon) {
+  color: var(--app-success);
+}
+
+/* ---------------- 回到顶部 ---------------- */
+.back-to-top {
+  position: fixed;
+  right: 24px;
+  bottom: 24px;
+  z-index: 900;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  padding: 0;
+  border: 1px solid var(--app-border);
+  border-radius: 50%;
+  background: var(--app-card-bg);
+  color: var(--app-text-regular);
+  box-shadow: var(--app-shadow-md);
+  cursor: pointer;
+  transition:
+    color var(--app-transition-fast),
+    border-color var(--app-transition-fast),
+    background var(--app-transition-fast);
+}
+
+.back-to-top:hover {
+  border-color: var(--app-primary);
+  background: var(--app-hover-bg);
+  color: var(--app-primary);
+}
+
+.fade-enter-active,
+.fade-leave-active {
+  transition: opacity var(--app-transition-fast);
+}
+
+.fade-enter-from,
+.fade-leave-to {
+  opacity: 0;
+}
+
 .slide-right-enter-active,
 .slide-right-leave-active {
-  transition: all 0.3s ease;
+  transition: all var(--app-transition-base);
 }
 
 .slide-right-enter-from,
 .slide-right-leave-to {
   opacity: 0;
   transform: translateX(100%);
-}
-
-@media (max-width: 1439px) {
-  .header-user-name {
-    display: none;
-  }
-}
-
-@media (max-width: 1200px) {
-  .header-search__text,
-  .header-search__kbd {
-    display: none;
-  }
-}
-
-@media (max-width: 768px) {
-  .header-user {
-    gap: 4px;
-  }
 }
 </style>

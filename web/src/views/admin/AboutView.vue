@@ -43,8 +43,6 @@ const stack = computed(() => [
 
       <p class="about-desc">{{ t('about.description') }}</p>
 
-      <el-divider />
-
       <div class="about-section-title">{{ t('about.techStack') }}</div>
       <el-row :gutter="12">
         <el-col v-for="item in stack" :key="item.name" :xs="24" :sm="12" :lg="8">
@@ -69,7 +67,7 @@ const stack = computed(() => [
 .about-head {
   display: flex;
   align-items: center;
-  gap: 14px;
+  gap: 12px;
 }
 
 .about-mark {
@@ -98,14 +96,14 @@ const stack = computed(() => [
 }
 
 .about-desc {
-  margin: 16px 0 0;
+  margin: 12px 0 0;
   color: var(--app-text-secondary);
   font-size: var(--app-font-sm);
   line-height: 1.7;
 }
 
 .about-section-title {
-  margin-bottom: 12px;
+  margin: 16px 0 12px;
   color: var(--app-text);
   font-size: var(--app-font-lg);
   font-weight: 600;

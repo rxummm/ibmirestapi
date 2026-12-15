@@ -54,7 +54,8 @@ public class MenuService {
         if (menus.isEmpty()) {
             return capabilityMenus(server);
         }
-        Map<String, Integer> levels = withPublicZone(allMenus, accessGrantService.effectiveLevels(username));
+        Map<String, Integer> levels = withPublicZone(allMenus,
+                accessGrantService.effectiveLevelsFor(serverId, username));
         return buildTree(menus, levels, false);
     }
 
@@ -91,7 +92,7 @@ public class MenuService {
             menus.forEach(menu -> levels.put(String.valueOf(menu.get("MENU_KEY")), 2));
             return levels;
         }
-        return withPublicZone(menus, accessGrantService.effectiveLevels(username));
+        return withPublicZone(menus, accessGrantService.effectiveLevelsFor(serverId, username));
     }
 
     public boolean aclConfigured() {

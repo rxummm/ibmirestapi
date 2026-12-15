@@ -2,8 +2,9 @@
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import AppPagination from './AppPagination.vue'
+import TableDensityToggle from './TableDensityToggle.vue'
 import { tablePrefKey } from '../constants/storageKeys'
-import { readJson, readString, writeJson, writeString } from '../utils/storage'
+import { readJson, writeJson } from '../utils/storage'
 import { usePreferences } from '../composables/usePreferences'
 import type { TableColumn } from '../types/ui'
 
@@ -39,6 +40,10 @@ interface Props {
   storageKey?: string
   /** 是否显示行密度切换（需要 storageKey） */
   showDensity?: boolean
+  /** 固定表头：表格高度（数字为 px，也可传 CSS 字符串） */
+  height?: number | string
+  /** 固定表头：最大高度，内容超出时内部滚动 */
+  maxHeight?: number | string
 }
 
 const props = withDefaults(defineProps<Props>(), {
@@ -53,6 +58,8 @@ const props = withDefaults(defineProps<Props>(), {
   rowKey: '',
   storageKey: '',
   showDensity: true,
+  height: undefined,
+  maxHeight: undefined,
 })
 
 const emit = defineEmits<{
@@ -60,12 +67,12 @@ const emit = defineEmits<{
   'update:size': [size: number]
   'selection-change': [rows: Record<string, unknown>[]]
   'row-click': [row: Record<string, unknown>]
+  'row-dblclick': [row: Record<string, unknown>]
 }>()
 const { t, te } = useI18n()
-const { tableDensity, setTableDensity } = usePreferences()
+const { tableDensity } = usePreferences()
 
 /* ---------------- 行密度（持久化：表格级 + 全局用户偏好） ---------------- */
-const DENSITY_DEFAULT = 'default'
 const DENSITY_COMPACT = 'compact'
 
 function prefKey(name: string): string {
@@ -73,9 +80,6 @@ function prefKey(name: string): string {
 }
 
 function initialDensity(): string {
-  if (!props.storageKey) return tableDensity.value
-  const saved = readString(prefKey('density'))
-  if (saved === DENSITY_COMPACT || saved === DENSITY_DEFAULT) return saved
   return tableDensity.value
 }
 
@@ -85,16 +89,8 @@ const showDensityControl = computed<boolean>(
   () => Boolean(props.storageKey) && props.showDensity,
 )
 
-function setDensity(value: string): void {
-  density.value = value === DENSITY_COMPACT ? DENSITY_COMPACT : DENSITY_DEFAULT
-  if (props.storageKey) writeString(prefKey('density'), density.value)
-  // 同步为全局偏好（会写入后端 /api/v1/user/preferences 的 tableDensity）。
-  setTableDensity(density.value)
-}
-
-// 登录后从后端恢复的密度会更新全局偏好；没有表格级设置时跟随它。
+// 登录后从后端恢复的密度会更新全局偏好，这里跟随它。
 watch(tableDensity, (value: string) => {
-  if (props.storageKey && readString(prefKey('density'))) return
   density.value = value
 })
 
@@ -152,43 +148,33 @@ function handleSelectionChange(rows: Record<string, unknown>[]): void {
 function handleRowClick(row: Record<string, unknown>): void {
   emit('row-click', row)
 }
+
+function handleRowDblclick(row: Record<string, unknown>): void {
+  emit('row-dblclick', row)
+}
+
+/** 设置了高度 / 最大高度时固定表头（老版本 Element Plus 无 header-sticky，由 CSS 兜底）。 */
+const hasFixedHeader = computed<boolean>(
+  () => props.height !== undefined || props.maxHeight !== undefined,
+)
 </script>
 
 <template>
   <el-card
     shadow="never"
     class="data-table"
-    :class="{ 'data-table--compact': isCompact }"
+    :class="{
+      'data-table--compact': isCompact,
+      'data-table--fixed-header': hasFixedHeader,
+    }"
   >
-    <template v-if="title || $slots.actions || showDensityControl" #header>
+    <template v-if="title || $slots.title || $slots.actions || showDensityControl" #header>
       <div class="card-header">
-        <span class="data-table__title">{{ title }}</span>
+        <span class="data-table__title">
+          <slot name="title">{{ title }}</slot>
+        </span>
         <div class="header-actions">
-          <div
-            v-if="showDensityControl"
-            class="density-toggle"
-            role="group"
-            :aria-label="t('table.density')"
-          >
-            <button
-              type="button"
-              class="density-toggle__btn"
-              :class="{ 'is-active': !isCompact }"
-              :aria-pressed="!isCompact"
-              @click="setDensity(DENSITY_DEFAULT)"
-            >
-              {{ t('table.densityDefault') }}
-            </button>
-            <button
-              type="button"
-              class="density-toggle__btn"
-              :class="{ 'is-active': isCompact }"
-              :aria-pressed="isCompact"
-              @click="setDensity(DENSITY_COMPACT)"
-            >
-              {{ t('table.densityCompact') }}
-            </button>
-          </div>
+          <TableDensityToggle v-if="showDensityControl" />
           <slot name="actions" />
         </div>
       </div>
@@ -203,10 +189,14 @@ function handleRowClick(row: Record<string, unknown>): void {
       :data="data"
       :row-key="rowKey || undefined"
       :size="isCompact ? 'small' : 'default'"
+      :height="height"
+      :max-height="maxHeight"
+      :header-sticky="hasFixedHeader"
       stripe
       border
       @selection-change="handleSelectionChange"
       @row-click="handleRowClick"
+      @row-dblclick="handleRowDblclick"
       @header-dragend="handleHeaderDragend"
     >
       <el-table-column v-if="$slots.expand" type="expand">
@@ -281,38 +271,6 @@ function handleRowClick(row: Record<string, unknown>): void {
   margin-top: var(--app-space-2);
 }
 
-.density-toggle {
-  display: inline-flex;
-  overflow: hidden;
-  border: 1px solid var(--app-border);
-  border-radius: var(--app-radius-sm);
-}
-
-.density-toggle__btn {
-  padding: 3px 10px;
-  border: 0;
-  background: var(--app-card-bg);
-  color: var(--app-text-muted);
-  font-size: var(--app-font-xs);
-  line-height: 18px;
-  cursor: pointer;
-  transition: background 0.15s, color 0.15s;
-}
-
-.density-toggle__btn + .density-toggle__btn {
-  border-left: 1px solid var(--app-border);
-}
-
-.density-toggle__btn:hover {
-  color: var(--app-primary);
-}
-
-.density-toggle__btn.is-active {
-  background: var(--app-primary-soft);
-  color: var(--app-primary);
-  font-weight: 600;
-}
-
 .data-table--compact :deep(.el-table .cell) {
   line-height: 18px;
 }
@@ -323,5 +281,17 @@ function handleRowClick(row: Record<string, unknown>): void {
 
 .data-table--compact :deep(.el-table th.el-table__cell) {
   padding: 4px 0;
+}
+
+/* 单元格内容允许选中复制（默认即可选中，这里显式声明避免主题覆盖）。 */
+.data-table :deep(.el-table .cell) {
+  user-select: text;
+}
+
+/* 固定表头：Element Plus 无 header-sticky 属性时用 sticky 兜底。 */
+.data-table--fixed-header :deep(.el-table__header-wrapper) {
+  position: sticky;
+  top: 0;
+  z-index: 3;
 }
 </style>

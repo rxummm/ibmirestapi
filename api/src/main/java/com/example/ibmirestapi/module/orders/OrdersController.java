@@ -1,6 +1,5 @@
 package com.example.ibmirestapi.module.orders;
 
-import com.baomidou.mybatisplus.core.conditions.query.QueryWrapper;
 import com.example.ibmirestapi.capability.RequiresCapability;
 import com.example.ibmirestapi.exception.ApiException;
 import com.example.ibmirestapi.exception.ErrorCode;
@@ -62,11 +61,12 @@ public class OrdersController {
         long safeSize = Math.min(Math.max(size, 1), 100);
         long offset = safePage * safeSize;
 
-        long total = ordersMapper.selectCount(filter(status, customerId, orderId, minAmount, maxAmount));
-        List<Order> records = ordersMapper.selectList(
-                filter(status, customerId, orderId, minAmount, maxAmount)
-                        .orderByAsc("ORDER_ID")
-                        .last("OFFSET " + offset + " ROWS FETCH NEXT " + safeSize + " ROWS ONLY"));
+        OrderQuery query = query(status, customerId, orderId, minAmount, maxAmount);
+        query.setOffset(offset);
+        query.setSize(safeSize);
+
+        long total = ordersMapper.countOrders(query);
+        List<Order> records = ordersMapper.selectOrders(query);
 
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("content", records);
@@ -89,13 +89,11 @@ public class OrdersController {
             @RequestParam(required = false) BigDecimal maxAmount) {
 
         long safeSize = Math.min(Math.max(size, 1), 100);
-        QueryWrapper<Order> wrapper = filter(status, customerId, orderId, minAmount, maxAmount);
-        if (afterOrderId != null) {
-            wrapper.gt("ORDER_ID", afterOrderId);
-        }
-        wrapper.orderByAsc("ORDER_ID").last("FETCH NEXT " + (safeSize + 1) + " ROWS ONLY");
+        OrderQuery query = query(status, customerId, orderId, minAmount, maxAmount);
+        query.setAfterOrderId(afterOrderId);
+        query.setSize(safeSize + 1);
 
-        List<Order> rows = ordersMapper.selectList(wrapper);
+        List<Order> rows = ordersMapper.selectOrders(query);
         boolean hasMore = rows.size() > safeSize;
         if (hasMore) {
             rows = rows.subList(0, (int) safeSize);
@@ -200,10 +198,9 @@ public class OrdersController {
             @RequestParam(required = false) Integer orderId,
             @RequestParam(required = false) BigDecimal minAmount,
             @RequestParam(required = false) BigDecimal maxAmount) {
-        List<Order> orders = ordersMapper.selectList(
-                filter(status, customerId, orderId, minAmount, maxAmount)
-                        .orderByAsc("ORDER_ID")
-                        .last("FETCH NEXT " + (OrdersExcelService.DEFAULT_MAX_EXPORT_ROWS + 1) + " ROWS ONLY"));
+        OrderQuery query = query(status, customerId, orderId, minAmount, maxAmount);
+        query.setSize(OrdersExcelService.DEFAULT_MAX_EXPORT_ROWS + 1);
+        List<Order> orders = ordersMapper.selectOrders(query);
         OrdersExcelService.ExportResult export = ordersExcelService.export(orders);
 
         ResponseEntity.BodyBuilder response = ResponseEntity.ok()
@@ -308,15 +305,15 @@ public class OrdersController {
         return filename.replace("\"", "_").replace("\r", "_").replace("\n", "_");
     }
 
-    private QueryWrapper<Order> filter(String status, Integer customerId, Integer orderId,
-                                       BigDecimal minAmount, BigDecimal maxAmount) {
-        QueryWrapper<Order> wrapper = new QueryWrapper<>();
-        wrapper.eq(StringUtils.hasText(status), "STATUS", status);
-        wrapper.eq(customerId != null, "CUSTOMER_ID", customerId);
-        wrapper.eq(orderId != null, "ORDER_ID", orderId);
-        wrapper.ge(minAmount != null, "AMOUNT", minAmount);
-        wrapper.le(maxAmount != null, "AMOUNT", maxAmount);
-        return wrapper;
+    private OrderQuery query(String status, Integer customerId, Integer orderId,
+                             BigDecimal minAmount, BigDecimal maxAmount) {
+        OrderQuery query = new OrderQuery();
+        query.setStatus(status);
+        query.setCustomerId(customerId);
+        query.setOrderId(orderId);
+        query.setMinAmount(minAmount);
+        query.setMaxAmount(maxAmount);
+        return query;
     }
 
     private BigDecimal decimal(Object value, String field) {

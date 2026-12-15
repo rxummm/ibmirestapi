@@ -14,7 +14,14 @@ import tsPlugin from '@typescript-eslint/eslint-plugin'
  */
 export default [
   {
-    ignores: ['dist/**', 'node_modules/**', 'coverage/**', 'test-results/**'],
+    ignores: [
+      'dist/**',
+      'node_modules/**',
+      'coverage/**',
+      'test-results/**',
+      // OpenAPI 生成文件：由 npm run gen:api 输出，禁止手改
+      'src/types/api.d.ts',
+    ],
   },
   js.configs.recommended,
   ...pluginVue.configs['flat/essential'],

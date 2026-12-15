@@ -23,6 +23,11 @@ public class ServerProperties {
         private String defaultLibrary;
         private List<String> capabilities = new ArrayList<>();
         private List<String> allowedTables = new ArrayList<>();
+        /**
+         * Per-server physical table mapping (logical entity name to full table
+         * name). Entries override the global {@code app.tables.*} defaults.
+         */
+        private Map<String, String> tables = new LinkedHashMap<>();
         private boolean mock;
         private String jdbcUrl;
         private String host;

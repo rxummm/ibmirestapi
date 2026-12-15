@@ -9,6 +9,7 @@ import { fetchAccessGrants, fetchAccessRequests } from '../../api/access'
 import { fetchAuditLogs } from '../../api/audit'
 import type { ApiRow } from '../../types/api'
 import ChartPanel from '../../components/ChartPanel.vue'
+import RxSkeleton from '../../components/RxSkeleton.vue'
 
 defineOptions({ name: 'dashboard' })
 
@@ -28,9 +29,27 @@ function cssVar(name: string): string {
 }
 
 const statCards = computed(() => [
-  { key: 'servers', labelKey: 'dashboard.servers', value: counts.value.servers, icon: Monitor, tone: 'primary' },
-  { key: 'clients', labelKey: 'dashboard.clients', value: counts.value.clients, icon: User, tone: 'success' },
-  { key: 'grants', labelKey: 'dashboard.grants', value: counts.value.grants, icon: Lock, tone: 'warning' },
+  {
+    key: 'servers',
+    labelKey: 'dashboard.servers',
+    value: counts.value.servers,
+    icon: Monitor,
+    tone: 'primary',
+  },
+  {
+    key: 'clients',
+    labelKey: 'dashboard.clients',
+    value: counts.value.clients,
+    icon: User,
+    tone: 'success',
+  },
+  {
+    key: 'grants',
+    labelKey: 'dashboard.grants',
+    value: counts.value.grants,
+    icon: Lock,
+    tone: 'warning',
+  },
   {
     key: 'requests',
     labelKey: 'dashboard.pendingRequests',
@@ -128,11 +147,7 @@ const subjectOption = computed<EChartsOption>(() => {
           color: cssVar('--app-primary'),
           borderRadius: [4, 4, 0, 0],
         },
-        data: [
-          subjectCounts.value.USER,
-          subjectCounts.value.GROUP,
-          subjectCounts.value.EVERYONE,
-        ],
+        data: [subjectCounts.value.USER, subjectCounts.value.GROUP, subjectCounts.value.EVERYONE],
       },
     ],
   }
@@ -177,57 +192,52 @@ onMounted(loadDashboard)
 </script>
 
 <template>
-  <div v-loading="loading" class="page-container">
-    <el-alert
-      v-if="error"
-      :title="error"
-      type="error"
-      show-icon
-      :closable="false"
-      class="mb16"
-    />
+  <div class="page-container">
+    <el-alert v-if="error" :title="error" type="error" show-icon :closable="false" class="mb-3" />
 
-    <el-row :gutter="16" class="stat-row">
-      <el-col v-for="item in statCards" :key="item.key" :xs="24" :sm="12" :lg="6">
-        <el-card shadow="never" class="stat-card">
-          <div class="stat-card__body">
-            <div class="stat-card__icon" :class="`stat-card__icon--${item.tone}`">
-              <el-icon :size="22"><component :is="item.icon" /></el-icon>
+    <RxSkeleton :loading="loading" :rows="8">
+      <el-row :gutter="16" class="stat-row">
+        <el-col v-for="item in statCards" :key="item.key" :xs="24" :sm="12" :lg="6">
+          <el-card shadow="never" class="stat-card">
+            <div class="stat-card__body">
+              <div class="stat-card__icon" :class="`stat-card__icon--${item.tone}`">
+                <el-icon :size="22"><component :is="item.icon" /></el-icon>
+              </div>
+              <div class="stat-card__meta">
+                <div class="stat-card__value">{{ item.value }}</div>
+                <div class="stat-card__label">{{ t(item.labelKey) }}</div>
+              </div>
             </div>
-            <div class="stat-card__meta">
-              <div class="stat-card__value">{{ item.value }}</div>
-              <div class="stat-card__label">{{ t(item.labelKey) }}</div>
-            </div>
-          </div>
-        </el-card>
-      </el-col>
-    </el-row>
+          </el-card>
+        </el-col>
+      </el-row>
 
-    <el-row :gutter="16">
-      <el-col :xs="24" :lg="12" class="chart-col">
-        <el-card shadow="never">
-          <template #header>
-            <span class="chart-title">{{ t('dashboard.auditStatusChart') }}</span>
-          </template>
-          <ChartPanel :option="auditOption" :empty="auditRows.length === 0" />
-        </el-card>
-      </el-col>
+      <el-row :gutter="16">
+        <el-col :xs="24" :lg="12" class="chart-col">
+          <el-card shadow="never">
+            <template #header>
+              <span class="chart-title">{{ t('dashboard.auditStatusChart') }}</span>
+            </template>
+            <ChartPanel :option="auditOption" :empty="auditRows.length === 0" />
+          </el-card>
+        </el-col>
 
-      <el-col :xs="24" :lg="12" class="chart-col">
-        <el-card shadow="never">
-          <template #header>
-            <span class="chart-title">{{ t('dashboard.subjectTypeChart') }}</span>
-          </template>
-          <ChartPanel :option="subjectOption" :empty="grantRows.length === 0" />
-        </el-card>
-      </el-col>
-    </el-row>
+        <el-col :xs="24" :lg="12" class="chart-col">
+          <el-card shadow="never">
+            <template #header>
+              <span class="chart-title">{{ t('dashboard.subjectTypeChart') }}</span>
+            </template>
+            <ChartPanel :option="subjectOption" :empty="grantRows.length === 0" />
+          </el-card>
+        </el-col>
+      </el-row>
+    </RxSkeleton>
   </div>
 </template>
 
 <style scoped>
 .stat-row {
-  margin-bottom: 16px;
+  margin-bottom: 12px;
 }
 
 .stat-card {
@@ -237,7 +247,7 @@ onMounted(loadDashboard)
 .stat-card__body {
   display: flex;
   align-items: center;
-  gap: 14px;
+  gap: 12px;
 }
 
 .stat-card__icon {
@@ -284,7 +294,7 @@ onMounted(loadDashboard)
 }
 
 .chart-col {
-  margin-bottom: 16px;
+  margin-bottom: 12px;
 }
 
 .chart-title {

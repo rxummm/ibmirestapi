@@ -254,8 +254,14 @@ onBeforeUnmount(() => {
             <kbd class="command-search__esc">Esc</kbd>
           </div>
 
-          <div class="command-list" role="listbox">
-            <div v-for="group in visibleGroups" :key="group.key" class="command-group">
+          <div class="command-list" role="listbox" :aria-label="t('commandPalette.results')">
+            <div
+              v-for="group in visibleGroups"
+              :key="group.key"
+              class="command-group"
+              role="group"
+              :aria-label="t(group.titleKey)"
+            >
               <div class="command-group__title">{{ t(group.titleKey) }}</div>
               <button
                 v-for="item in group.items"
@@ -433,7 +439,7 @@ onBeforeUnmount(() => {
 .command-footer {
   display: flex;
   flex-wrap: wrap;
-  gap: 14px;
+  gap: 12px;
   padding: 8px 14px;
   border-top: 1px solid var(--app-border);
   color: var(--app-text-muted);
@@ -448,7 +454,7 @@ onBeforeUnmount(() => {
 
 .command-fade-enter-active,
 .command-fade-leave-active {
-  transition: opacity 0.15s ease;
+  transition: opacity var(--app-transition-fast);
 }
 
 .command-fade-enter-from,

@@ -19,6 +19,7 @@ import org.springframework.util.StringUtils;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -99,7 +100,7 @@ public class UserAuthService {
 
         List<String> scopes = new ArrayList<>();
         scopes.add("ibmi.read");
-        List<String> groups = groupResolver.groupsOf(serverId, user);
+        List<String> groups = groupsOf(serverId, user);
         boolean canWrite = groups.stream().anyMatch(authProperties.getWriteGroups()::contains);
 
         if (server.getCapabilities().contains("orders")
@@ -122,33 +123,82 @@ public class UserAuthService {
         }
 
         Set<String> writeRequiredMenus = menuService.writeRequiredMenus();
-        List<String> permissions = levels.entrySet().stream()
-                .filter(entry -> entry.getValue() >= 2)
-                .map(Map.Entry::getKey)
-                // 未配置 ACL 时，“全部可用”的兜底不应绕过写权限的组限制。
-                .filter(permission -> !writeRequiredMenus.contains(permission.toUpperCase())
-                        || canWrite || menuService.aclConfigured())
-                .collect(Collectors.toList());
+        List<String> permissions = permissionsFrom(levels, canWrite, writeRequiredMenus);
+        Map<String, List<String>> perms = permissionsByServer(
+                user, serverId, levels, canWrite, writeRequiredMenus, permissions);
 
         SecurityProperties.Jwt jwtProperties = securityProperties.getJwt();
         Duration ttl = jwtProperties.getTtl();
         String token = tokenService.encodeToken(
                 user,
                 scopes,
-                List.of(serverId),
+                new ArrayList<>(serverProperties.getServers().keySet()),
                 ttl,
-                Map.of("type", "user", "auth_server", serverId, "permissions", permissions));
+                Map.of("type", "user", "auth_server", serverId,
+                        "permissions", permissions, "perms", perms));
 
         Duration refreshTtl = jwtProperties.getRefreshTtl();
         String refreshToken = tokenService.encodeToken(
                 user,
                 scopes,
-                List.of(serverId),
+                new ArrayList<>(serverProperties.getServers().keySet()),
                 refreshTtl,
                 Map.of("type", "refresh", "auth_server", serverId));
 
         return new UserLoginResponse(token, "Bearer", ttl.toSeconds(), user, serverId,
                 String.join(" ", scopes), permissions, refreshToken, refreshTtl.toSeconds());
+    }
+
+    /**
+     * Permissions per server, carried in the {@code perms} claim. The legacy
+     * flat {@code permissions} claim stays for clients that do not know it.
+     */
+    private Map<String, List<String>> permissionsByServer(String user, String authServer,
+            Map<String, Integer> authLevels, boolean authCanWrite, Set<String> writeRequiredMenus,
+            List<String> globalPermissions) {
+        Map<String, List<String>> result = new LinkedHashMap<>();
+        // Group resolution may connect to each IBM i server; resolve each once per login.
+        Map<String, List<String>> groupCache = new HashMap<>();
+        for (String serverId : serverProperties.getServers().keySet()) {
+            Map<String, Integer> levels;
+            boolean canWrite;
+            if (serverId.equals(authServer)) {
+                levels = authLevels;
+                canWrite = authCanWrite;
+            } else {
+                levels = menuService.levelsFor(serverId, user);
+                List<String> groups = groupCache.computeIfAbsent(serverId, id -> groupsOf(id, user));
+                canWrite = groups.stream().anyMatch(authProperties.getWriteGroups()::contains);
+            }
+            List<String> serverPermissions = permissionsFrom(levels, canWrite, writeRequiredMenus);
+            // Only keep overrides: servers equal to the global list fall back to it,
+            // which keeps the token small (the common case has no per-server grants).
+            if (!serverPermissions.equals(globalPermissions)) {
+                result.put(serverId, serverPermissions);
+            }
+        }
+        return result;
+    }
+
+    private List<String> permissionsFrom(Map<String, Integer> levels, boolean canWrite,
+                                         Set<String> writeRequiredMenus) {
+        return levels.entrySet().stream()
+                .filter(entry -> entry.getValue() >= 2)
+                .map(Map.Entry::getKey)
+                // 未配置 ACL 时，“全部可用”的兜底不应绕过写权限的组限制。
+                .filter(permission -> !writeRequiredMenus.contains(permission.toUpperCase())
+                        || canWrite || menuService.aclConfigured())
+                .collect(Collectors.toList());
+    }
+
+    private List<String> groupsOf(String serverId, String user) {
+        try {
+            return groupResolver.groupsOf(serverId, user);
+        } catch (RuntimeException e) {
+            log.warn("Group resolution failed for {} on {}; continuing without groups: {}",
+                    user, serverId, e.getMessage());
+            return List.of();
+        }
     }
 
     /**

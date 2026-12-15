@@ -4,6 +4,7 @@ import { readString, writeString } from '../utils/storage'
 import { fetchUserPreferences, saveUserPreferences } from '../api/user'
 import { i18n, setLocale } from '../i18n'
 import { useTheme } from './useTheme'
+import { useTimeout } from './useTimeout'
 
 /**
  * 用户偏好：主题色、明暗、语言、表格密度。
@@ -28,10 +29,10 @@ const localeRef = i18n.global.locale
 
 let syncEnabled = false
 let applying = false
-let flushTimer: ReturnType<typeof setTimeout> | null = null
 let pendingPreferences: Record<string, string> | null = null
 
 const SETTINGS_DEBOUNCE_MS = 500
+const flushTimeout = useTimeout(flushPreferences, SETTINGS_DEBOUNCE_MS)
 
 function currentPreferences(): Record<string, string> {
   return {
@@ -65,10 +66,7 @@ export function applyPreferences(raw: unknown): void {
   const preferences = normalizePreferences(raw)
   // 正在恢复远端偏好：丢弃此前的待同步任务，避免旧值覆盖新值。
   pendingPreferences = null
-  if (flushTimer) {
-    clearTimeout(flushTimer)
-    flushTimer = null
-  }
+  flushTimeout.stop()
   applying = true
   try {
     if (preferences.theme === 'dark' || preferences.theme === 'light') {
@@ -94,7 +92,6 @@ export function setTableDensity(value: unknown): void {
 }
 
 async function flushPreferences(): Promise<void> {
-  flushTimer = null
   const preferences = pendingPreferences
   pendingPreferences = null
   if (!preferences) return
@@ -108,8 +105,7 @@ async function flushPreferences(): Promise<void> {
 function scheduleSync(): void {
   if (!syncEnabled || applying) return
   pendingPreferences = currentPreferences()
-  if (flushTimer) clearTimeout(flushTimer)
-  flushTimer = setTimeout(flushPreferences, SETTINGS_DEBOUNCE_MS)
+  flushTimeout.restart()
 }
 
 // flush: 'sync' 让 applyPreferences 期间的变更在 applying 标记内同步触发，避免回写。
@@ -135,10 +131,7 @@ export async function enablePreferenceSync(): Promise<Record<string, string> | n
 export function disablePreferenceSync(): void {
   syncEnabled = false
   pendingPreferences = null
-  if (flushTimer) {
-    clearTimeout(flushTimer)
-    flushTimer = null
-  }
+  flushTimeout.stop()
 }
 
 export function usePreferences() {

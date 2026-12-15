@@ -1,4 +1,14 @@
 /// <reference types="vite/client" />
+
+interface ImportMetaEnv {
+  /** 会话自动续期阈值（秒），默认 600。 */
+  readonly VITE_SESSION_RENEW_SECONDS?: string
+  /** 会话到期提醒阈值（秒），默认 120。 */
+  readonly VITE_SESSION_WARN_SECONDS?: string
+  /** 错误上报接口地址；未配置时只在本地 console 记录。 */
+  readonly VITE_ERROR_REPORT_URL?: string
+}
+
 declare module '*.vue' {
   import type { DefineComponent } from 'vue'
   const component: DefineComponent<Record<string, unknown>, Record<string, unknown>, unknown>

@@ -1,9 +1,9 @@
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, nextTick, onMounted, reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { ElMessage, type FormInstance } from 'element-plus'
-import { Lock, Monitor, User } from '@element-plus/icons-vue'
+import { Lock, Monitor, User, WarnTriangleFilled } from '@element-plus/icons-vue'
 import { useAuthStore } from '../stores/auth'
 import { fetchAuthServers } from '../api/auth'
 import { setLocale } from '../i18n'
@@ -30,6 +30,22 @@ const form = reactive({
   username: '',
   password: '',
 })
+
+/* ---------------- 首个输入框自动聚焦 + Caps Lock 提示 ---------------- */
+const serverSelectRef = ref<{ focus: () => void } | null>(null)
+const usernameInputRef = ref<{ focus: () => void } | null>(null)
+const capsLock = ref<boolean>(false)
+
+/** 聚焦表单首个输入框：服务器未选时是服务器选择，否则是用户名。 */
+async function autofocusFirstField(): Promise<void> {
+  await nextTick()
+  if (form.serverId) usernameInputRef.value?.focus()
+  else serverSelectRef.value?.focus()
+}
+
+function handlePasswordKey(event: KeyboardEvent): void {
+  capsLock.value = Boolean(event.getModifierState?.('CapsLock'))
+}
 
 const rules = computed(() => ({
   serverId: [{ required: true, message: t('validation.serverRequired'), trigger: 'change' }],
@@ -90,7 +106,10 @@ async function handleSubmit() {
   }
 }
 
-onMounted(loadServers)
+onMounted(async () => {
+  await loadServers()
+  await autofocusFirstField()
+})
 </script>
 
 <template>
@@ -128,6 +147,7 @@ onMounted(loadServers)
         class="login-form"
         :model="form"
         :rules="rules"
+        :validate-on-rule-change="false"
         label-position="top"
         hide-required-asterisk
         @submit.prevent="handleSubmit"
@@ -139,6 +159,7 @@ onMounted(loadServers)
             </span>
           </template>
           <ServerSelect
+            ref="serverSelectRef"
             v-model="form.serverId"
             :options="servers"
             :loading="serversLoading"
@@ -153,9 +174,11 @@ onMounted(loadServers)
             </span>
           </template>
           <el-input
+            ref="usernameInputRef"
             v-model="form.username"
             :placeholder="t('login.usernamePlaceholder')"
             autocomplete="username"
+            autofocus
             :disabled="submitting"
           />
         </el-form-item>
@@ -173,8 +196,14 @@ onMounted(loadServers)
             :placeholder="t('login.passwordPlaceholder')"
             autocomplete="current-password"
             :disabled="submitting"
-            @keyup.enter="handleSubmit"
+            @keydown="handlePasswordKey"
+            @keyup="handlePasswordKey"
+            @blur="capsLock = false"
           />
+          <div v-if="capsLock" class="caps-lock-hint" role="status" aria-live="polite">
+            <el-icon><WarnTriangleFilled /></el-icon>
+            {{ t('login.capsLockOn') }}
+          </div>
         </el-form-item>
 
         <el-button
@@ -226,7 +255,7 @@ onMounted(loadServers)
 }
 
 .login-head {
-  margin-bottom: 20px;
+  margin-bottom: 16px;
   text-align: center;
 }
 
@@ -246,8 +275,10 @@ onMounted(loadServers)
 .login-title {
   margin: 12px 0 6px;
   color: var(--app-text);
-  font-size: var(--app-font-hero);
+  font-size: var(--app-font-xl);
   font-weight: 700;
+  line-height: 1.35;
+  word-break: keep-all;
 }
 
 .login-subtitle {
@@ -276,6 +307,24 @@ onMounted(loadServers)
 .login-submit {
   width: 100%;
   margin-top: 4px;
+}
+
+.caps-lock-hint {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 4px;
+  padding: 2px 8px;
+  border-radius: var(--app-radius-sm);
+  background: color-mix(in srgb, var(--app-warning) 14%, transparent);
+  color: var(--app-text);
+  font-size: var(--app-font-xs);
+  line-height: 1.5;
+}
+
+.caps-lock-hint .el-icon {
+  color: var(--app-warning);
+  flex-shrink: 0;
 }
 
 .login-footer {

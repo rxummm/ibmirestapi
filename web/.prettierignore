@@ -4,3 +4,5 @@ coverage
 test-results
 package-lock.json
 *.log
+# OpenAPI 生成文件：由 npm run gen:api 输出，禁止手改与格式化
+src/types/api.d.ts

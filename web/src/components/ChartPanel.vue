@@ -1,23 +1,13 @@
 <script setup lang="ts">
 import { nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import * as echarts from 'echarts/core'
 import type { EChartsOption } from 'echarts'
-import { BarChart, PieChart } from 'echarts/charts'
-import { GridComponent, LegendComponent, TooltipComponent } from 'echarts/components'
-import { CanvasRenderer } from 'echarts/renderers'
-
-echarts.use([
-  BarChart,
-  PieChart,
-  GridComponent,
-  LegendComponent,
-  TooltipComponent,
-  CanvasRenderer,
-])
+import type { EChartsInstance } from '../utils/echarts'
 
 /**
  * ECharts 容器：只负责初始化、尺寸自适应、option 更新与销毁。
  * option 由页面构造，颜色一律取自 theme.css 的 CSS 变量。
+ *
+ * echarts 通过动态 import 按需加载（见 utils/echarts.ts），首屏不包含图表代码。
  */
 interface Props {
   /** ECharts option */
@@ -34,12 +24,24 @@ const props = withDefaults(defineProps<Props>(), {
 })
 
 const chartRef = ref<HTMLDivElement | null>(null)
-let chart: ReturnType<typeof echarts.init> | null = null
+let chart: EChartsInstance | null = null
 let observer: ResizeObserver | null = null
+let disposed = false
 
-function render(): void {
-  if (props.empty || !chartRef.value) return
-  if (!chart) chart = echarts.init(chartRef.value)
+/** 模块级缓存：同一页面多个图表只加载一次 echarts。 */
+let echartsLoader: Promise<typeof import('../utils/echarts')> | null = null
+
+function loadEcharts(): Promise<typeof import('../utils/echarts')> {
+  echartsLoader ??= import('../utils/echarts')
+  return echartsLoader
+}
+
+async function render(): Promise<void> {
+  if (props.empty || !chartRef.value || disposed) return
+  const { init } = await loadEcharts()
+  // 等待期间可能已卸载或数据变空。
+  if (disposed || !chartRef.value) return
+  if (!chart) chart = init(chartRef.value)
   chart.setOption(props.option, true)
 }
 
@@ -48,7 +50,7 @@ function resize(): void {
 }
 
 onMounted(() => {
-  render()
+  void render()
   if (chartRef.value && typeof ResizeObserver !== 'undefined') {
     observer = new ResizeObserver(resize)
     observer.observe(chartRef.value)
@@ -57,18 +59,19 @@ onMounted(() => {
 
 watch(
   () => props.option,
-  () => nextTick(render),
+  () => nextTick(() => void render()),
   { deep: true },
 )
 
 watch(
   () => props.empty,
   (isEmpty: boolean) => {
-    if (!isEmpty) nextTick(render)
+    if (!isEmpty) nextTick(() => void render())
   },
 )
 
 onBeforeUnmount(() => {
+  disposed = true
   observer?.disconnect()
   chart?.dispose()
   chart = null

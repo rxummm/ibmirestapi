@@ -2,6 +2,7 @@
 import { onErrorCaptured, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Refresh } from '@element-plus/icons-vue'
+import { reportError } from '../utils/errorReporter'
 
 /**
  * 全局错误边界：捕获子树中渲染 / 生命周期抛出的异常，
@@ -12,7 +13,7 @@ const error = ref<Error | null>(null)
 
 onErrorCaptured((err) => {
   error.value = err as Error
-  console.error('[ErrorBoundary]', err)
+  reportError(err, { source: 'error-boundary' })
   // 阻止错误继续向上冒泡，交给本组件展示。
   return false
 })

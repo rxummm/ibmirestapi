@@ -230,7 +230,7 @@ onMounted(loadServers)
       type="error"
       show-icon
       :closable="false"
-      class="mb16"
+      class="mb-3"
     />
 
     <el-card shadow="never" class="tools-card">
@@ -270,7 +270,7 @@ onMounted(loadServers)
           type="error"
           show-icon
           :closable="false"
-          class="mb16"
+          class="mb-3"
         />
 
         <RxSkeleton :loading="loading && !data.rows.length" :rows="6">

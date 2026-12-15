@@ -4,8 +4,10 @@ import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
 import { CircleClose, Close, Refresh, Remove } from '@element-plus/icons-vue'
+import NProgress from 'nprogress'
 import { useTagsStore, type VisitedView } from '../stores/tags'
 import { MENU_ICONS } from '../constants/menuIcons'
+import { useTimeout } from '../composables/useTimeout'
 
 const route = useRoute()
 const router = useRouter()
@@ -47,13 +49,23 @@ function resolveMeta(path: string): { titleKey?: string; cacheName?: string } | 
 
 /* ---------------- 刷新反馈 ---------------- */
 const flashingPath = ref<string>('')
-let flashTimer: ReturnType<typeof setTimeout> | undefined
+const flashTimeout = useTimeout(() => {
+  flashingPath.value = ''
+}, 1400)
 function flashTag(path: string): void {
   flashingPath.value = path
-  if (flashTimer) window.clearTimeout(flashTimer)
-  flashTimer = window.setTimeout(() => {
-    flashingPath.value = ''
-  }, 1400)
+  flashTimeout.restart()
+}
+
+/**
+ * 原地刷新当前标签：路由不变不会触发导航，手动跑一次进度条，
+ * 等视图按新的 refreshKey 重建后结束，给用户一个明确的反馈。
+ */
+function refreshTag(view: { path: string }): void {
+  NProgress.start()
+  flashTag(view.path)
+  tagsStore.refreshView(view)
+  nextTick(() => NProgress.done())
 }
 
 /* ---------------- 点击 / 关闭 ---------------- */
@@ -61,8 +73,7 @@ const isActive = (path: string): boolean => route.path === path
 
 function handleTagClick(tag: VisitedView): void {
   if (isActive(tag.path)) {
-    flashTag(tag.path)
-    tagsStore.refreshView(tag)
+    refreshTag(tag)
   } else {
     router.push(tag.path)
   }
@@ -98,8 +109,7 @@ function handleClickOutside(event: MouseEvent): void {
 }
 
 function refreshSelected(): void {
-  flashTag(selectedTag.value.path)
-  tagsStore.refreshView(selectedTag.value)
+  refreshTag(selectedTag.value)
   ElMessage.success(t('tags.refreshDone'))
   closeContextMenu()
 }
@@ -132,8 +142,7 @@ function handleCloseOthers(): void {
 function handleCloseAll(): void {
   const target = tagsStore.closeAll()
   if (target && target === route.path) {
-    flashTag(target)
-    tagsStore.refreshView({ path: target })
+    refreshTag({ path: target })
   } else if (target) {
     router.push(target)
   }
@@ -198,7 +207,6 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   document.removeEventListener('click', handleClickOutside)
-  if (flashTimer) window.clearTimeout(flashTimer)
 })
 </script>
 
@@ -217,13 +225,15 @@ onBeforeUnmount(() => {
         >
           <el-icon v-if="iconOf(tag)" :size="12"><component :is="iconOf(tag)" /></el-icon>
           <span class="tag-title">{{ resolveTitle(tag) }}</span>
-          <el-icon
+          <button
             v-if="!tagsStore.isAffix(tag)"
+            type="button"
             class="tag-close"
+            :aria-label="t('common.close')"
             @click.stop="handleClose(tag)"
           >
-            <Close />
-          </el-icon>
+            <el-icon><Close /></el-icon>
+          </button>
         </div>
       </div>
     </el-scrollbar>
@@ -313,11 +323,19 @@ onBeforeUnmount(() => {
 }
 
 .tag-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   flex-shrink: 0;
-  font-size: var(--app-font-xs);
   padding: 1px;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  font-size: var(--app-font-xs);
   border-radius: 50%;
-  transition: background 0.15s, color 0.15s;
+  cursor: pointer;
+  transition: background var(--app-transition-fast), color var(--app-transition-fast);
 }
 
 /* 关闭按钮 hover：语义色底 + 反白图标。

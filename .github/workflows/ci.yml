@@ -135,6 +135,11 @@ jobs:
         working-directory: web
         run: npm ci
 
+      # 契约漂移检查：重新生成类型，若与已提交的 src/types/api.d.ts 不一致则失败。
+      - name: Verify API types
+        working-directory: web
+        run: npm run verify:api
+
       # SBOM（CycloneDX）：基于 package-lock.json 生成，无需改动 package.json。
       - name: Generate SBOM (CycloneDX)
         working-directory: web
@@ -161,6 +166,19 @@ jobs:
         with:
           name: web-npm-audit
           path: web/npm-audit.log
+          if-no-files-found: ignore
+
+      # 单元测试 + 覆盖率门槛（v8，阈值见 vitest.config.js）。
+      - name: Test with coverage
+        working-directory: web
+        run: npm run test:coverage
+
+      - name: Upload coverage report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: web-coverage
+          path: web/coverage/
           if-no-files-found: ignore
 
       - name: Build

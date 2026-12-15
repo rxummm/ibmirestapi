@@ -17,7 +17,6 @@
 @media (max-width: 1200px) {
   .app-layout .app-aside { width: 64px !important; }
   .brand span { display: none; }
-  .app-layout .header-right .managed-servers { display: none; }
 }
 
 @media (max-width: 768px) {

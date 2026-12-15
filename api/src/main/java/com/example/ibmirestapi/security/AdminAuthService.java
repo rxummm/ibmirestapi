@@ -49,6 +49,30 @@ public class AdminAuthService {
         }
         attemptLimiter.reset(key);
 
+        AdminLoginResponse response = issueAdminToken(user, serverId);
+        log.info("audit admin-login user={} server={} result=success", user, serverId);
+        return response;
+    }
+
+    /**
+     * Reissues an admin token from an authenticated admin JWT: same subject,
+     * fresh jti/expiry/permission epoch, full permissions and every registered
+     * server. Used by {@code POST /api/v1/admin/auth/refresh}.
+     */
+    public AdminLoginResponse refresh(Jwt jwt) {
+        String user = jwt.getSubject();
+        String serverId = jwt.getClaimAsString("auth_server");
+        if (!"admin".equals(jwt.getClaimAsString("type")) || user == null || serverId == null) {
+            log.warn("audit admin-refresh result=failure reason=invalid_token");
+            throw new ApiException(ErrorCode.UNAUTHORIZED, "Admin token required");
+        }
+
+        AdminLoginResponse response = issueAdminToken(user, serverId);
+        log.info("audit admin-refresh user={} server={} result=success", user, serverId);
+        return response;
+    }
+
+    private AdminLoginResponse issueAdminToken(String user, String serverId) {
         Duration ttl = adminProperties.getJwtTtl();
         List<String> scopes = List.of("ibmi.admin", "ibmi.read");
         List<String> servers = new ArrayList<>(serverProperties.getServers().keySet());
@@ -58,8 +82,6 @@ public class AdminAuthService {
                 servers,
                 ttl,
                 Map.of("type", "admin", "auth_server", serverId, "permissions", List.of("*")));
-
-        log.info("audit admin-login user={} server={} result=success", user, serverId);
         return new AdminLoginResponse(token, "Bearer", ttl.toSeconds(), user, serverId, String.join(" ", scopes));
     }
 

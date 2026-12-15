@@ -371,7 +371,7 @@ onMounted(loadServers)
       type="error"
       show-icon
       :closable="false"
-      class="mb16"
+      class="mb-3"
     />
     <el-alert
       v-if="librariesError"
@@ -379,7 +379,7 @@ onMounted(loadServers)
       type="error"
       show-icon
       :closable="false"
-      class="mb16"
+      class="mb-3"
     />
     <el-alert
       v-if="tablesError"
@@ -387,7 +387,7 @@ onMounted(loadServers)
       type="error"
       show-icon
       :closable="false"
-      class="mb16"
+      class="mb-3"
     />
     <el-alert
       v-if="dataError"
@@ -395,7 +395,7 @@ onMounted(loadServers)
       type="error"
       show-icon
       :closable="false"
-      class="mb16"
+      class="mb-3"
     />
 
     <RxSkeleton :loading="skeletonLoading" :rows="6">

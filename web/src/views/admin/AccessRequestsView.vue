@@ -2,17 +2,14 @@
 import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
-import { Refresh } from '@element-plus/icons-vue'
-import {
-  approveAccessRequest,
-  fetchAccessRequests,
-  rejectAccessRequest,
-} from '../../api/access'
+import { approveAccessRequest, fetchAccessRequests, rejectAccessRequest } from '../../api/access'
 import type { ApiRow } from '../../types/api'
-import type { StatusTagMap, TableColumn } from '../../types/ui'
+import type { StatusTagMap, TableActionItem, TableColumn } from '../../types/ui'
 import DataTable from '../../components/DataTable.vue'
 import StatusTag from '../../components/StatusTag.vue'
+import TableActions from '../../components/TableActions.vue'
 import TimeText from '../../components/TimeText.vue'
+import RxSkeleton from '../../components/RxSkeleton.vue'
 import {
   APPROVER_SCOPES,
   approverScopeOf,
@@ -96,9 +93,7 @@ const decisionError = ref<string>('')
 const decisionErrorHint = ref<string>('')
 
 const decisionTitle = computed(() =>
-  decision.value === 'approve'
-    ? t('accessRequests.approveTitle')
-    : t('accessRequests.rejectTitle'),
+  decision.value === 'approve' ? t('accessRequests.approveTitle') : t('accessRequests.rejectTitle'),
 )
 
 const decisionConfirmText = computed(() => {
@@ -173,6 +168,30 @@ const columns: TableColumn[] = [
 
 const decidingIsRevoke = computed(() => requestTypeCode(decisionRow.value) === 'REVOKE')
 
+/** 操作列：批准 / 拒绝统一交给 TableActions 渲染。 */
+function actionsOf(row: ApiRow): TableActionItem[] {
+  const context = `${row.USERNAME || '-'} ${row.MENU_KEY || '-'}`
+  return [
+    {
+      key: 'approve',
+      labelKey: 'accessRequests.approve',
+      ariaLabel: `${t('accessRequests.approve')} ${context}`,
+      loading: decidingId.value === row.ID && decision.value === 'approve',
+      disabled: deciding.value,
+      handler: () => openDecision(row, 'approve'),
+    },
+    {
+      key: 'reject',
+      labelKey: 'accessRequests.reject',
+      type: 'danger',
+      ariaLabel: `${t('accessRequests.reject')} ${context}`,
+      loading: decidingId.value === row.ID && decision.value === 'reject',
+      disabled: deciding.value,
+      handler: () => openDecision(row, 'reject'),
+    },
+  ]
+}
+
 function openDecision(row: ApiRow, action: 'approve' | 'reject'): void {
   decisionRow.value = row
   decision.value = action
@@ -219,106 +238,72 @@ onMounted(loadRequests)
 
 <template>
   <div class="page-container">
-    <el-alert
-      v-if="error"
-      :title="error"
-      type="error"
-      show-icon
-      :closable="false"
-      class="mb16"
-    />
+    <el-alert v-if="error" :title="error" type="error" show-icon :closable="false" class="mb-3" />
 
-    <DataTable
-      :title="t('accessRequests.title')"
-      :data="filteredRequests"
-      :loading="loading"
-      :columns="columns"
-      row-key="ID"
-    >
-      <template #actions>
-        <span class="text-muted count">
-          {{ t('accessRequests.pendingCount', { total: requests.length }) }}
-        </span>
-        <el-button plain :icon="Refresh" :loading="loading" @click="loadRequests">
-          {{ t('common.refresh') }}
-        </el-button>
-      </template>
+    <RxSkeleton :loading="loading && requests.length === 0" :rows="6">
+      <DataTable
+        :title="t('accessRequests.title')"
+        :data="filteredRequests"
+        :loading="loading && requests.length > 0"
+        :columns="columns"
+        row-key="ID"
+      >
+        <template #actions>
+          <span class="text-muted count">
+            {{ t('accessRequests.pendingCount', { total: requests.length }) }}
+          </span>
+          <el-radio-group v-model="scopeFilter" size="small" class="scope-filter">
+            <el-radio-button v-for="scope in scopeFilterOptions" :key="scope" :value="scope">
+              {{ scopeLabel(scope) }} ({{ scopeCount(scope) }})
+            </el-radio-button>
+          </el-radio-group>
+        </template>
 
-      <template #toolbar>
-        <el-radio-group v-model="scopeFilter" size="small" class="scope-filter">
-          <el-radio-button
-            v-for="scope in scopeFilterOptions"
-            :key="scope"
-            :value="scope"
-          >
-            {{ scopeLabel(scope) }} ({{ scopeCount(scope) }})
-          </el-radio-button>
-        </el-radio-group>
-      </template>
+        <template #cell-USERNAME="{ row }">
+          <div>{{ row.USERNAME || '-' }}</div>
+          <div v-if="row.ID" class="cell-sub">#{{ row.ID }}</div>
+        </template>
 
-      <template #cell-USERNAME="{ row }">
-        <div>{{ row.USERNAME || '-' }}</div>
-        <div v-if="row.ID" class="cell-sub">#{{ row.ID }}</div>
-      </template>
+        <template #cell-REQUEST_TYPE="{ row }">
+          <StatusTag :value="requestTypeCode(row)" :map="requestTypeMap" />
+        </template>
 
-      <template #cell-REQUEST_TYPE="{ row }">
-        <StatusTag :value="requestTypeCode(row)" :map="requestTypeMap" />
-      </template>
+        <template #cell-APPROVER_SCOPE="{ row }">
+          <StatusTag :value="approverScopeOf(row)" :map="approverScopeMap" />
+        </template>
 
-      <template #cell-APPROVER_SCOPE="{ row }">
-        <StatusTag :value="approverScopeOf(row)" :map="approverScopeMap" />
-      </template>
+        <template #cell-SERVER_ID="{ row }">
+          <span class="mono">{{ row.SERVER_ID || '-' }}</span>
+        </template>
 
-      <template #cell-SERVER_ID="{ row }">
-        <span class="mono">{{ row.SERVER_ID || '-' }}</span>
-      </template>
+        <template #cell-MENU_KEY="{ row }">
+          <span class="mono">{{ row.MENU_KEY || '-' }}</span>
+        </template>
 
-      <template #cell-MENU_KEY="{ row }">
-        <span class="mono">{{ row.MENU_KEY || '-' }}</span>
-      </template>
+        <template #cell-REASON="{ row }">{{ row.REASON || '-' }}</template>
 
-      <template #cell-REASON="{ row }">{{ row.REASON || '-' }}</template>
+        <template #cell-CREATED_AT="{ row }">
+          <TimeText :value="row.CREATED_AT" />
+        </template>
 
-      <template #cell-CREATED_AT="{ row }">
-        <TimeText :value="row.CREATED_AT" />
-      </template>
+        <template #cell-actions="{ row }">
+          <TableActions :actions="actionsOf(row)" />
+        </template>
 
-      <template #cell-actions="{ row }">
-        <div class="table-actions">
-          <el-button
-            link
-            type="primary"
-            :loading="decidingId === row.ID && decision === 'approve'"
-            :disabled="deciding"
-            @click="openDecision(row, 'approve')"
-          >
-            {{ t('accessRequests.approve') }}
-          </el-button>
-          <el-button
-            link
-            type="danger"
-            :loading="decidingId === row.ID && decision === 'reject'"
-            :disabled="deciding"
-            @click="openDecision(row, 'reject')"
-          >
-            {{ t('accessRequests.reject') }}
-          </el-button>
-        </div>
-      </template>
-
-      <template #empty>
-        <el-empty
-          v-if="!loading && !error"
-          :image-size="64"
-          :description="t('accessRequests.empty')"
-        />
-      </template>
-    </DataTable>
+        <template #empty>
+          <el-empty
+            v-if="!loading && !error"
+            :image-size="64"
+            :description="t('accessRequests.empty')"
+          />
+        </template>
+      </DataTable>
+    </RxSkeleton>
 
     <el-dialog
       v-model="decisionVisible"
       :title="decisionTitle"
-      width="520px"
+      width="640px"
       :close-on-click-modal="false"
       :close-on-press-escape="!deciding"
       :show-close="!deciding"
@@ -431,11 +416,11 @@ onMounted(loadRequests)
 }
 
 .decision-steps {
-  margin-bottom: 16px;
+  margin-bottom: 12px;
 }
 
 .decision-meta {
-  margin-bottom: 16px;
+  margin-bottom: 12px;
 }
 
 .decision-warning {

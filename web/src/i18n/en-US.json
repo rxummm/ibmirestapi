@@ -19,7 +19,13 @@
     "noData": "No data",
     "confirm": "Confirm",
     "confirmTitle": "Confirm action",
-    "close": "Close"
+    "close": "Close",
+    "skipToContent": "Skip to main content",
+    "backToTop": "Back to top"
+  },
+  "connection": {
+    "offline": "You are offline. Some actions may fail.",
+    "restored": "You are back online."
   },
   "errorBoundary": {
     "title": "Something went wrong",
@@ -48,6 +54,13 @@
     "tokenRemaining": "Remaining token lifetime",
     "tokenLeft": "Token expires in {time}",
     "sessionExpired": "Session expired. Please sign in again.",
+    "sessionExpiredTitle": "Session expired",
+    "relogin": "Sign in again",
+    "sessionExpiringTitle": "Session expiring soon",
+    "sessionExpiring": "Your session is about to expire. Continue using it?",
+    "sessionContinue": "Continue",
+    "sessionExit": "Sign out",
+    "sessionRenewed": "Session renewed",
     "logout": "Sign out",
     "logoutTitle": "Sign out",
     "logoutConfirm": "You will need to sign in again. Sign out now?",
@@ -58,6 +71,7 @@
     "open": "Search",
     "placeholder": "Search pages, servers, clients…",
     "empty": "No matching results",
+    "results": "Search results",
     "groups": {
       "page": "Pages",
       "server": "Servers",
@@ -141,6 +155,7 @@
     "serverHint": "Server to sign in to",
     "usernameHint": "IBM i user profile",
     "passwordHint": "Never stored",
+    "capsLockOn": "Caps Lock is on",
     "fetchServersFailed": "Unable to load servers. Make sure the backend is running and retry."
   },
   "server": {
@@ -255,6 +270,18 @@
       "PROCESSING": "Processing",
       "COMPLETED": "Completed",
       "CANCELLED": "Cancelled"
+    },
+    "action": {
+      "edit": "Edit order",
+      "delete": "Delete order",
+      "export": "Export orders",
+      "import": "Import orders"
+    }
+  },
+  "calendar": {
+    "action": {
+      "sync": "Sync calendar",
+      "event": "Edit event"
     }
   },
   "tokens": {

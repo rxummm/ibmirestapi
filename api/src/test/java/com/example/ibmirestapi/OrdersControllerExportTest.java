@@ -49,7 +49,7 @@ class OrdersControllerExportTest {
                 .standaloneSetup(new OrdersController(ordersMapper, ordersExcelService,
                         orderHistoryService, orderAttachmentService))
                 .build();
-        when(ordersMapper.selectList(any())).thenReturn(List.of(new Order()));
+        when(ordersMapper.selectOrders(any())).thenReturn(List.of(new Order()));
     }
 
     @Test

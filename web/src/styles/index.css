@@ -56,7 +56,7 @@ a {
   background: var(--app-sidebar-bg);
   color: var(--app-sidebar-text);
   overflow: hidden;
-  transition: width 0.2s;
+  transition: width var(--app-transition-base);
   border-right: 1px solid var(--app-border);
 }
 
@@ -81,7 +81,8 @@ a {
   min-height: 0;
 }
 
-.app-menu {
+/* 提高特异性（.app-menu.app-menu）以压过按需注入的 Element 菜单变量 */
+.app-menu.app-menu {
   border-right: none !important;
   background: transparent !important;
   --el-menu-bg-color: transparent;
@@ -156,8 +157,14 @@ a {
   min-height: 0;
 }
 
-/* 统一卡片间距与边框 */
-.el-card {
+/* 跳转链接落下后的焦点环：只在键盘导航时显示 */
+.app-main:focus-visible {
+  outline: 2px solid var(--app-primary);
+  outline-offset: -2px;
+}
+
+/* 统一卡片间距与边框；提高特异性以压过按需注入的 Element 样式 */
+.el-card.el-card {
   border-color: var(--app-border);
   background: var(--app-card-bg);
 }
@@ -196,8 +203,8 @@ a {
   font-size: 13px;
 }
 
-/* 表格跟随主题 */
-.el-table {
+/* 表格跟随主题；提高特异性以压过按需注入的 Element 样式 */
+.el-table.el-table {
   --el-table-border-color: var(--app-border);
   --el-table-bg-color: var(--app-card-bg);
   --el-table-tr-bg-color: var(--app-card-bg);

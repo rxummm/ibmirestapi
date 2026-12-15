@@ -1,5 +1,6 @@
 package com.example.ibmirestapi.web;
 
+import com.example.ibmirestapi.config.ServerPoolManager;
 import com.example.ibmirestapi.config.ServerProperties;
 import com.example.ibmirestapi.control.ServerAdminService;
 import com.example.ibmirestapi.web.dto.ServerUpsertRequest;
@@ -18,6 +19,7 @@ import org.springframework.web.bind.annotation.RestController;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 @RestController
@@ -28,6 +30,7 @@ public class AdminServerController {
 
     private final ServerProperties serverProperties;
     private final ServerAdminService serverAdminService;
+    private final ServerPoolManager serverPoolManager;
 
     @GetMapping
     public ApiResponse<List<Map<String, Object>>> servers() {
@@ -72,6 +75,19 @@ public class AdminServerController {
             @PathVariable String serverId,
             JwtAuthenticationToken authentication) {
         return ApiResponse.ok(serverAdminService.delete(serverId, subject(authentication)));
+    }
+
+    /**
+     * Rebuilds the connection pool of one server from the current registry
+     * and swaps it in without stopping the application.
+     */
+    @PostMapping("/{serverId}/reload")
+    public ApiResponse<Map<String, Object>> reload(@PathVariable String serverId) {
+        serverPoolManager.reload(serverId);
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("serverId", serverId.toUpperCase(Locale.ROOT));
+        result.put("restartRequired", false);
+        return ApiResponse.ok(result);
     }
 
     private String subject(JwtAuthenticationToken authentication) {

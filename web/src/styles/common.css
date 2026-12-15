@@ -23,6 +23,11 @@
   gap: 8px;
   flex-wrap: wrap;
 }
+
+/* 卡片头紧凑，避免“头重脚轻”；提高特异性以压过按需注入的 Element 样式 */
+.el-card__header.el-card__header {
+  padding: var(--app-space-2) var(--app-space-3);
+}
 .card-header,
 .header-actions {
   display: flex;
@@ -48,7 +53,7 @@
   border-radius: 6px;
   cursor: pointer;
   color: var(--app-text-regular);
-  transition: background 0.15s, color 0.15s;
+  transition: background var(--app-transition-fast), color var(--app-transition-fast);
 }
 .header-action-btn:hover {
   background: var(--app-hover-bg);
@@ -73,7 +78,7 @@
   background: var(--app-card-bg);
   border: 1px solid var(--app-border);
   border-radius: var(--app-radius-md);
-  transition: border-color 0.15s, box-shadow 0.15s;
+  transition: border-color var(--app-transition-fast), box-shadow var(--app-transition-fast);
 }
 .search-bar:focus-within {
   border-color: var(--app-primary);
@@ -81,6 +86,11 @@
 }
 .search-bar .el-input,
 .search-bar .el-select {
+  width: 200px;
+}
+/* dict-select 由 DictSelect.vue 内部加在根 el-select 上（模板里 grep 不到），
+   其 scoped 样式为 width:100%；这里用更高特异性收回 200px，切勿删除。 */
+.search-bar .el-select.dict-select {
   width: 200px;
 }
 .search-bar .el-button {
@@ -145,8 +155,12 @@
 .mt1 {
   margin-top: 1px;
 }
-.mb16 {
-  margin-bottom: 16px;
+/* 统一间距工具类：新代码使用 mb-2 / mb-3。 */
+.mb-2 {
+  margin-bottom: 8px;
+}
+.mb-3 {
+  margin-bottom: 12px;
 }
 
 /* ---- 富文本备注预览 ---- */
@@ -161,16 +175,40 @@
 }
 
 /* Element Plus 紧凑化 */
-:root {
+/* 提高特异性（:root:root）以压过按需注入的 Element 样式 */
+:root:root {
   --el-font-size-base: 13px;
-  --el-card-padding: 12px;
+  --el-card-padding: 10px;
   --el-dialog-padding-primary: 16px;
 }
-.el-form-item { margin-bottom: 12px; }
-.el-table .cell { padding: 0 8px; line-height: 20px; }
-.el-table td.el-table__cell { padding: 5px 0; }
-.el-table th.el-table__cell { padding: 6px 0; }
-.el-table { font-variant-numeric: tabular-nums; }
-.el-breadcrumb { font-size: 12px; }
-.el-breadcrumb .el-icon { font-size: 14px; }
+
+/* 提高特异性以压过按需注入的 Element 样式 */
+.el-card.el-card {
+  --el-card-padding: 10px;
+}
+.el-form-item.el-form-item { margin-bottom: 12px; }
+.el-table.el-table .cell { padding: 0 8px; line-height: 20px; }
+.el-table.el-table td.el-table__cell { padding: 5px 0; }
+.el-table.el-table th.el-table__cell { padding: 6px 0; }
+.el-table.el-table { font-variant-numeric: tabular-nums; }
+.el-breadcrumb.el-breadcrumb { font-size: 12px; }
+.el-breadcrumb.el-breadcrumb .el-icon { font-size: 14px; }
 .table-footer, .audit-pagination { margin-top: 8px; }
+
+/* ---- 路由进度条（nprogress）：跟随主题主色，暗色模式下也能看清 ---- */
+#nprogress .bar {
+  background: var(--app-primary);
+}
+#nprogress .peg {
+  box-shadow: 0 0 10px var(--app-primary), 0 0 5px var(--app-primary);
+}
+
+/* ---- 尊重系统「减少动态效果」设置 ---- */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: .01ms !important;
+    transition-duration: .01ms !important;
+  }
+}

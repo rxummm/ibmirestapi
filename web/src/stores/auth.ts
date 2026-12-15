@@ -3,6 +3,7 @@ import {
   fetchMe,
   login as loginApi,
   type AdminLoginResponse,
+  type AdminRefreshResult,
   type LoginPayload,
 } from '../api/auth'
 import { STORAGE_KEYS } from '../constants/storageKeys'
@@ -57,6 +58,26 @@ function writeSession(value: AuthSession): void {
   } catch {
     // 存储不可用时退化为仅内存
   }
+}
+
+/** 把后端的过期时间（ISO 字符串 / 秒或毫秒时间戳）统一成毫秒。 */
+function parseExpiresAt(value: string | number | undefined | null): number {
+  if (value === undefined || value === null || value === '') return 0
+
+  if (typeof value === 'number') {
+    if (!Number.isFinite(value) || value <= 0) return 0
+    // 小于 1e12 视为秒级时间戳，否则按毫秒处理。
+    return value < 1e12 ? value * 1000 : value
+  }
+
+  const text = String(value).trim()
+  const numeric = Number(text)
+  if (text !== '' && Number.isFinite(numeric) && numeric > 0) {
+    return numeric < 1e12 ? numeric * 1000 : numeric
+  }
+
+  const parsed = Date.parse(text)
+  return Number.isNaN(parsed) ? 0 : parsed
 }
 
 export const useAuthStore = defineStore('auth', {
@@ -132,6 +153,31 @@ export const useAuthStore = defineStore('auth', {
       this.admin = null
       this.expiresAt = 0
       this.welcome = null
+      this.persist()
+    },
+
+    /**
+     * 会话续期成功后更新 token 与过期时间。
+     *
+     * 响应里缺少的字段保留原值；expiresAt 优先，其次按 expiresIn 计算。
+     */
+    refreshSession(result?: AdminRefreshResult | null) {
+      if (!result) return
+
+      if (result.accessToken) this.token = result.accessToken
+      if (result.tokenType) this.tokenType = result.tokenType
+
+      const expiresAt = parseExpiresAt(result.expiresAt)
+      const expiresIn = Number(result.expiresIn)
+      if (expiresAt) {
+        this.expiresAt = expiresAt
+      } else if (Number.isFinite(expiresIn) && expiresIn > 0) {
+        this.expiresAt = Date.now() + expiresIn * 1000
+      }
+
+      if (this.admin && this.expiresAt) {
+        this.admin = { ...this.admin, expiresAt: new Date(this.expiresAt).toISOString() }
+      }
       this.persist()
     },
   },

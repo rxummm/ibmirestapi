@@ -5,6 +5,7 @@ import com.example.ibmirestapi.security.AdminAuthService;
 import com.example.ibmirestapi.web.dto.AdminLoginRequest;
 import com.example.ibmirestapi.web.dto.AdminLoginResponse;
 import lombok.RequiredArgsConstructor;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -45,6 +46,15 @@ public class AdminAuthController {
     @PostMapping("/login")
     public AdminLoginResponse login(@RequestBody AdminLoginRequest request) {
         return adminAuthService.login(request.getServerId(), request.getUsername(), request.getPassword());
+    }
+
+    /**
+     * Reissues an admin token for an already authenticated admin JWT.
+     */
+    @PostMapping("/refresh")
+    @PreAuthorize("isAuthenticated()")
+    public AdminLoginResponse refresh(JwtAuthenticationToken authentication) {
+        return adminAuthService.refresh(authentication.getToken());
     }
 
     @GetMapping("/me")

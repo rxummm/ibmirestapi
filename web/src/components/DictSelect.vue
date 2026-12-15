@@ -10,12 +10,13 @@ import { DICTS, type DictOption } from '../constants/dict'
  * 也可以直接传入 [{ value, labelKey }] 选项数组，方便局部字典复用。
  */
 interface Props {
-  modelValue?: string | number
+  modelValue?: string
   /** 字典名或选项数组 */
   dict?: string | DictOption[]
   placeholder?: string
   clearable?: boolean
   filterable?: boolean
+  disabled?: boolean
 }
 
 const props = withDefaults(defineProps<Props>(), {
@@ -24,10 +25,11 @@ const props = withDefaults(defineProps<Props>(), {
   placeholder: '',
   clearable: true,
   filterable: false,
+  disabled: false,
 })
 
 const emit = defineEmits<{
-  'update:modelValue': [value: string | number]
+  'update:modelValue': [value: string]
 }>()
 const { t } = useI18n()
 
@@ -48,8 +50,9 @@ function labelOf(option: DictOption & { label?: string }): string {
     :placeholder="placeholder"
     :clearable="clearable"
     :filterable="filterable"
-    style="width: 100%"
-    @update:model-value="emit('update:modelValue', $event)"
+    :disabled="disabled"
+    class="dict-select"
+    @update:model-value="emit('update:modelValue', String($event ?? ''))"
   >
     <el-option
       v-for="option in options"
@@ -59,3 +62,9 @@ function labelOf(option: DictOption & { label?: string }): string {
     />
   </el-select>
 </template>
+
+<style scoped>
+.dict-select {
+  width: 100%;
+}
+</style>

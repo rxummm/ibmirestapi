@@ -17,6 +17,7 @@ import './composables/useTheme'
 import { configureHttp } from './api/http'
 import { useAuthStore } from './stores/auth'
 import { disablePreferenceSync } from './composables/usePreferences'
+import { reportError } from './utils/errorReporter'
 import './styles/index.css'
 
 const app = createApp(App)
@@ -43,6 +44,17 @@ configureHttp({
       })
     }
   },
+})
+
+// 全局兜底：未捕获的运行时异常与未处理的 Promise 拒绝统一上报。
+window.addEventListener('error', (event) => {
+  reportError(event.error ?? event.message, {
+    source: 'window.error',
+    request: event.filename ? { url: event.filename, line: event.lineno } : undefined,
+  })
+})
+window.addEventListener('unhandledrejection', (event) => {
+  reportError(event.reason, { source: 'unhandledrejection' })
 })
 
 app.mount('#app')

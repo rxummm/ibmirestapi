@@ -39,6 +39,18 @@ public class ControlRepository {
         }
     }
 
+    /**
+     * Re-reads the server registry (used by the pool reload endpoint). When the
+     * control table is empty the yml configuration stays in effect.
+     */
+    public void reloadServers(ServerProperties serverProperties) {
+        try {
+            applyServers(serverProperties);
+        } catch (DataAccessException e) {
+            log.info("Server registry is not readable; keeping the current configuration");
+        }
+    }
+
     private void applyServers(ServerProperties serverProperties) {
         List<Map<String, Object>> rows = controlJdbcTemplate.queryForList(
                 "SELECT SERVER_ID, DESCRIPTION, HOST, DEFAULT_LIBRARY, MOCK, POOL_SIZE, JDBC_URL"
@@ -47,8 +59,10 @@ public class ControlRepository {
             return;
         }
 
+        Map<String, ServerProperties.ServerDef> previous = serverProperties.getServers();
         Map<String, ServerProperties.ServerDef> servers = new LinkedHashMap<>();
         for (Map<String, Object> row : rows) {
+            String serverId = text(row, "SERVER_ID");
             ServerProperties.ServerDef def = new ServerProperties.ServerDef();
             def.setDescription(text(row, "DESCRIPTION"));
             def.setHost(text(row, "HOST"));
@@ -59,7 +73,13 @@ public class ControlRepository {
             if (poolSize instanceof Number) {
                 def.setPoolSize(((Number) poolSize).intValue());
             }
-            servers.put(text(row, "SERVER_ID"), def);
+            // Per-server table mappings are deployment configuration that the
+            // control registry does not store; keep the yml values.
+            ServerProperties.ServerDef old = previous.get(serverId);
+            if (old != null && old.getTables() != null) {
+                def.setTables(new LinkedHashMap<>(old.getTables()));
+            }
+            servers.put(serverId, def);
         }
 
         controlJdbcTemplate.queryForList("SELECT SERVER_ID, CAPABILITY FROM IBMI_SERVER_CAPABILITY")

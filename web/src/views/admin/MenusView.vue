@@ -14,6 +14,7 @@ import IconPicker from '../../components/IconPicker.vue'
 import { MENU_ZONES, menuZoneCode } from '../../utils/menuZone'
 import { responseErrorMessage } from '../../utils/error'
 import { useFormDraft } from '../../composables/useFormDraft'
+import RxSkeleton from '../../components/RxSkeleton.vue'
 
 defineOptions({ name: 'menus' })
 
@@ -194,9 +195,7 @@ const draft = useFormDraft({
 
 const rules = computed(() => ({
   menuKey: [{ required: true, message: t('menus.validation.menuKeyRequired'), trigger: 'blur' }],
-  titleKey: [
-    { required: true, message: t('menus.validation.titleKeyRequired'), trigger: 'blur' },
-  ],
+  titleKey: [{ required: true, message: t('menus.validation.titleKeyRequired'), trigger: 'blur' }],
 }))
 
 /** 上级菜单候选：编辑时排除自身及其子孙，避免形成环。 */
@@ -221,8 +220,8 @@ const parentZone = computed(() => {
   return node ? zoneCodeOf(node) : ''
 })
 
-const zoneMismatch = computed(
-  () => Boolean(parentZone.value && form.zone && parentZone.value !== form.zone),
+const zoneMismatch = computed(() =>
+  Boolean(parentZone.value && form.zone && parentZone.value !== form.zone),
 )
 
 /** 保留历史数据里的非标准 ZONE，避免编辑时被静默改写。 */
@@ -356,14 +355,7 @@ onMounted(loadMenus)
 
 <template>
   <div class="page-container">
-    <el-alert
-      v-if="error"
-      :title="error"
-      type="error"
-      show-icon
-      :closable="false"
-      class="mb16"
-    />
+    <el-alert v-if="error" :title="error" type="error" show-icon :closable="false" class="mb-3" />
 
     <el-card shadow="never">
       <template #header>
@@ -380,94 +372,104 @@ onMounted(loadMenus)
         </div>
       </template>
 
-      <el-table
-        :key="tableKey"
-        v-loading="loading"
-        :data="menuTree"
-        :row-key="menuKeyOf"
-        :tree-props="{ children: 'children' }"
-        default-expand-all
-        stripe
-        border
-      >
-        <el-table-column :label="t('menus.columns.title')" min-width="220">
-          <template #default="{ row }">
-            <div class="menu-title">{{ menuTitle(row) }}</div>
-            <div v-if="titleKeyOf(row)" class="cell-sub">{{ titleKeyOf(row) }}</div>
-          </template>
-        </el-table-column>
+      <RxSkeleton :loading="loading && menuTree.length === 0" :rows="6">
+        <el-table
+          :key="tableKey"
+          v-loading="loading && menuTree.length > 0"
+          :data="menuTree"
+          :row-key="menuKeyOf"
+          :tree-props="{ children: 'children' }"
+          default-expand-all
+          stripe
+          border
+        >
+          <el-table-column :label="t('menus.columns.title')" min-width="220">
+            <template #default="{ row }">
+              <span class="menu-title">{{ menuTitle(row) }}</span>
+            </template>
+          </el-table-column>
 
-        <el-table-column :label="t('menus.columns.menuKey')" min-width="160">
-          <template #default="{ row }">
-            <span class="mono">{{ menuKeyOf(row) || '-' }}</span>
-          </template>
-        </el-table-column>
+          <el-table-column :label="t('menus.columns.menuKey')" min-width="160">
+            <template #default="{ row }">
+              <span class="mono">{{ menuKeyOf(row) || '-' }}</span>
+            </template>
+          </el-table-column>
 
-        <el-table-column :label="t('menus.columns.level')" width="110">
-          <template #default="{ row }">
-            <el-tag :type="levelType(levelOf(row))" size="small" effect="plain">
-              {{ levelLabel(levelOf(row)) }}
-            </el-tag>
-          </template>
-        </el-table-column>
+          <el-table-column :label="t('menus.columns.level')" width="110">
+            <template #default="{ row }">
+              <el-tag :type="levelType(levelOf(row))" size="small" effect="plain">
+                {{ levelLabel(levelOf(row)) }}
+              </el-tag>
+            </template>
+          </el-table-column>
 
-        <el-table-column :label="t('menus.columns.zone')" width="120">
-          <template #default="{ row }">
-            <el-tag :type="zoneTagType(zoneCodeOf(row))" size="small" effect="plain">
-              {{ zoneLabel(zoneCodeOf(row)) }}
-            </el-tag>
-          </template>
-        </el-table-column>
+          <el-table-column :label="t('menus.columns.zone')" width="120">
+            <template #default="{ row }">
+              <el-tag :type="zoneTagType(zoneCodeOf(row))" size="small" effect="plain">
+                {{ zoneLabel(zoneCodeOf(row)) }}
+              </el-tag>
+            </template>
+          </el-table-column>
 
-        <el-table-column :label="t('menus.columns.path')" min-width="160" show-overflow-tooltip>
-          <template #default="{ row }">
-            <span class="mono">{{ pathOf(row) || '-' }}</span>
-          </template>
-        </el-table-column>
+          <el-table-column :label="t('menus.columns.path')" min-width="160" show-overflow-tooltip>
+            <template #default="{ row }">
+              <span class="mono">{{ pathOf(row) || '-' }}</span>
+            </template>
+          </el-table-column>
 
-        <el-table-column :label="t('menus.columns.sortNo')" width="90" align="right">
-          <template #default="{ row }">
-            {{ sortNoOf(row) ?? '-' }}
-          </template>
-        </el-table-column>
+          <el-table-column :label="t('menus.columns.sortNo')" width="90" align="right">
+            <template #default="{ row }">
+              {{ sortNoOf(row) ?? '-' }}
+            </template>
+          </el-table-column>
 
-        <el-table-column :label="t('menus.columns.actions')" width="140" fixed="right">
-          <template #default="{ row }">
-            <div class="table-actions">
-              <el-button link type="primary" @click="openEdit(row)">
-                {{ t('menus.edit') }}
-              </el-button>
-              <el-button
-                link
-                type="danger"
-                :loading="deletingKey === menuKeyOf(row)"
-                @click="handleDelete(row)"
-              >
-                {{ t('menus.delete') }}
-              </el-button>
-            </div>
-          </template>
-        </el-table-column>
+          <el-table-column :label="t('menus.columns.actions')" width="140" fixed="right">
+            <template #default="{ row }">
+              <div class="table-actions">
+                <el-button
+                  link
+                  type="primary"
+                  :aria-label="`${t('menus.edit')} ${menuKeyOf(row)}`"
+                  @click="openEdit(row)"
+                >
+                  {{ t('menus.edit') }}
+                </el-button>
+                <el-button
+                  link
+                  type="danger"
+                  :aria-label="`${t('menus.delete')} ${menuKeyOf(row)}`"
+                  :loading="deletingKey === menuKeyOf(row)"
+                  @click="handleDelete(row)"
+                >
+                  {{ t('menus.delete') }}
+                </el-button>
+              </div>
+            </template>
+          </el-table-column>
 
-        <template #empty>
-          <el-empty v-if="!loading && !error" :image-size="64" :description="t('menus.empty')" />
-        </template>
-      </el-table>
+          <template #empty>
+            <el-empty v-if="!loading && !error" :image-size="64" :description="t('menus.empty')" />
+          </template>
+        </el-table>
+      </RxSkeleton>
     </el-card>
 
     <el-dialog
       v-model="dialogVisible"
       :title="editing ? t('menus.editTitle') : t('menus.createTitle')"
-      width="560px"
+      width="640px"
       :close-on-click-modal="false"
       :close-on-press-escape="!submitting"
       :show-close="!submitting"
     >
       <el-form
+        id="menu-form"
         ref="formRef"
         :model="form"
         :rules="rules"
-        label-width="120px"
+        :validate-on-rule-change="false"
+        label-position="top"
+        scroll-to-error
         @submit.prevent="handleSubmit"
       >
         <el-alert
@@ -476,7 +478,7 @@ onMounted(loadMenus)
           type="error"
           show-icon
           :closable="false"
-          class="mb16"
+          class="mb-3"
         />
 
         <el-form-item :label="t('menus.form.menuKey')" prop="menuKey">
@@ -565,7 +567,13 @@ onMounted(loadMenus)
         <el-button :disabled="submitting" @click="dialogVisible = false">
           {{ t('common.cancel') }}
         </el-button>
-        <el-button type="primary" :loading="submitting" :disabled="submitting" @click="handleSubmit">
+        <el-button
+          type="primary"
+          native-type="submit"
+          form="menu-form"
+          :loading="submitting"
+          :disabled="submitting"
+        >
           {{ t('menus.submit') }}
         </el-button>
       </template>
@@ -580,6 +588,8 @@ onMounted(loadMenus)
 }
 
 .menu-title {
+  display: inline;
+  vertical-align: middle;
   color: var(--app-text);
 }
 
