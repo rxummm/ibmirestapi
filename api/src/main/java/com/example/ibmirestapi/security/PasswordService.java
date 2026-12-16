@@ -68,9 +68,6 @@ public class PasswordService {
         if (isProtected(target)) {
             throw new ApiException(ErrorCode.RESET_NOT_ALLOWED, "受保护的 profile：" + target);
         }
-        if (request.getReason() == null || request.getReason().isBlank()) {
-            throw new ApiException(ErrorCode.INVALID_REQUEST, "必须填写原因/工单号");
-        }
         validateNewPassword(request.getNewPassword(), request.getConfirmPassword());
 
         String key = "reset:" + serverId + ":" + target;

@@ -88,3 +88,10 @@ export function fetchCustomers(
 ): Promise<PageData<ApiRow>> {
   return get<PageData<ApiRow>>(`/v1/servers/${segment(serverId)}/customers`, { ...config, params })
 }
+
+/**
+ * 指定服务器的系统信息（数据库产品、版本、驱动）。
+ */
+export function fetchServerSystem(serverId: string, config: HttpConfig = {}): Promise<ApiRow | null> {
+  return get<ApiRow>(`/v1/servers/${segment(serverId)}/ibmi/system`, config).then((data) => data ?? null)
+}

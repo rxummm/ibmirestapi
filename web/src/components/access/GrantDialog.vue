@@ -6,6 +6,7 @@ import type { FormInstance } from 'element-plus'
 import type { AccessGrantPayload, AccessMenuNode } from '../../api/access'
 import { CAPS, SUBJECT_TYPES, setExpiry, useAccessLabels } from '../../composables/useAccessLabels'
 import { menuTitle } from '../../utils/accessMenu'
+import { useFormFeedback } from '../../composables/useFormFeedback'
 import MenuTree from './MenuTree.vue'
 
 /**
@@ -37,6 +38,7 @@ function titleOf(node: AccessMenuNode): string {
 }
 
 const formRef = ref<FormInstance>()
+const { shake } = useFormFeedback()
 const menuPopoverVisible = ref<boolean>(false)
 
 const form = reactive({
@@ -84,7 +86,10 @@ function handleMenuClick(data: AccessMenuNode): void {
 
 async function handleSubmit(): Promise<void> {
   const valid = await formRef.value?.validate().catch(() => false)
-  if (!valid) return
+  if (!valid) {
+    shake(formRef.value?.$el)
+    return
+  }
 
   const payload: AccessGrantPayload = {
     subjectType: form.subjectType,

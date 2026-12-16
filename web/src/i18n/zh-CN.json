@@ -109,7 +109,14 @@
     "about": "关于",
     "notFound": "页面不存在",
     "forbidden": "无权访问",
-    "serverError": "服务器错误"
+    "serverError": "服务器错误",
+    "opsGroup": "监控",
+    "opsJobs": "作业监控",
+    "opsMessages": "消息",
+    "opsPerformance": "性能",
+    "opsStorage": "存储",
+    "opsUsers": "用户",
+    "opsWork": "工作管理"
   },
   "tags": {
     "refresh": "刷新",
@@ -218,7 +225,7 @@
     "usernamePlaceholder": "需要重置密码的 IBM i 用户，如 USER01",
     "newPasswordPlaceholder": "请输入新密码",
     "confirmPasswordPlaceholder": "请再次输入新密码",
-    "reasonPlaceholder": "必填，如 ticket-123"
+    "reasonPlaceholder": "选填，如 ticket-123"
   },
   "clients": {
     "clientId": "客户端 ID",
@@ -478,7 +485,7 @@
       "menuAll": "全部菜单 (*)",
       "cap": "权限级别",
       "reason": "原因 / 工单号",
-      "reasonPlaceholder": "必填，如 ticket-123",
+      "reasonPlaceholder": "选填，如 ticket-123",
       "expiryAt": "过期时间（可选）",
       "expiryPlaceholder": "留空表示永不过期"
     },
@@ -652,6 +659,26 @@
     "status2xx": "2xx 成功",
     "status4xx": "4xx 客户端错误",
     "status5xx": "5xx 服务端错误",
+    "serverOverview": "服务器概览",
+    "connection": "连接状态",
+    "up": "可用",
+    "down": "不可用",
+    "database": "数据库",
+    "opsServers": "可用服务器",
+    "opsJobs": "活动作业",
+    "opsMessages": "消息数",
+    "opsAspUsage": "ASP 平均使用率",
+    "opsJobsChart": "各服务器活动作业",
+    "opsPoolChart": "内存池分布",
+    "opsCpu": "CPU 使用率",
+    "opsCpuEmpty": "暂无 CPU 数据",
+    "opsStatus": "监控状态",
+    "opsAvailable": "可用",
+    "opsUnavailable": "不可用",
+    "opsUnsupported": "不支持",
+    "opsUnknown": "未知",
+    "cpuUsage": "CPU",
+    "aspUsage": "ASP 使用率",
     "loadFailed": "加载仪表盘数据失败。"
   },
   "profile": {
@@ -774,6 +801,163 @@
       "titleKey": "标题 Key",
       "cached": "缓存",
       "icon": "图标"
+    }
+  },
+  "ops": {
+    "server": {
+      "select": "选择服务器",
+      "required": "请先选择服务器",
+      "loadFailed": "加载服务器列表失败。"
+    },
+    "common": {
+      "actions": "操作"
+    },
+    "jobs": {
+      "filterUser": "作业用户",
+      "filterStatus": "作业状态",
+      "loadFailed": "加载作业列表失败。",
+      "empty": "暂无作业",
+      "emptyFiltered": "没有匹配的作业",
+      "detailTitle": "作业详情",
+      "detailLoadFailed": "加载作业详情失败。",
+      "columns": {
+        "jobNumber": "作业号",
+        "jobUser": "作业用户",
+        "jobName": "作业名",
+        "jobType": "作业类型",
+        "status": "状态",
+        "subsystem": "子系统",
+        "cpuTime": "CPU 时间",
+        "elapsedTime": "运行时间",
+        "currentUser": "当前用户",
+        "functionType": "功能类型",
+        "functionUsage": "功能用途",
+        "outputQueue": "输出队列",
+        "threadCount": "线程数",
+        "memoryPool": "内存池",
+        "entryTimestamp": "进入时间"
+      },
+      "actions": {
+        "detail": "详情",
+        "log": "作业日志"
+      },
+      "log": {
+        "title": "作业日志",
+        "loadFailed": "加载作业日志失败。",
+        "empty": "暂无日志",
+        "columns": {
+          "sequence": "序号",
+          "messageId": "消息 ID",
+          "messageType": "消息类型",
+          "severity": "严重级别",
+          "messageText": "消息内容",
+          "timestamp": "时间"
+        }
+      }
+    },
+    "messages": {
+      "queuesTitle": "消息队列",
+      "messagesTitle": "消息",
+      "queuesLoadFailed": "加载消息队列失败。",
+      "messagesLoadFailed": "加载消息失败。",
+      "queuesEmpty": "暂无消息队列",
+      "messagesEmpty": "暂无消息",
+      "messagesEmptyFiltered": "没有匹配的消息",
+      "filterQueue": "按队列筛选",
+      "filterSeverity": "严重级别（不低于）",
+      "viewMessages": "查看消息",
+      "columns": {
+        "queue": "队列",
+        "library": "库",
+        "queueType": "类型",
+        "messageCount": "消息数",
+        "messageId": "消息 ID",
+        "messageType": "消息类型",
+        "severity": "严重级别",
+        "messageText": "消息内容",
+        "fromUser": "发送用户",
+        "timestamp": "时间"
+      }
+    },
+    "performance": {
+      "loadFailed": "加载性能信息失败。",
+      "empty": "暂无性能数据",
+      "cpuUtilization": "CPU 使用率",
+      "systemName": "系统名称",
+      "osVersion": "操作系统版本",
+      "configuredCpus": "CPU 数量",
+      "totalJobs": "作业总数",
+      "activeJobs": "活动作业",
+      "systemAspUsed": "系统 ASP 已用",
+      "memoryPoolsTitle": "内存池",
+      "columns": {
+        "poolId": "池 ID",
+        "poolName": "池名称",
+        "currentSize": "当前大小",
+        "definedSize": "定义大小",
+        "reservedSize": "保留大小",
+        "currentThreads": "当前线程",
+        "maxActiveThreads": "最大活动线程"
+      }
+    },
+    "storage": {
+      "aspTitle": "ASP 存储",
+      "tempTitle": "临时存储",
+      "aspLoadFailed": "加载 ASP 信息失败。",
+      "tempLoadFailed": "加载临时存储失败。",
+      "aspEmpty": "暂无 ASP 信息",
+      "tempEmpty": "暂无临时存储记录",
+      "columns": {
+        "aspNumber": "ASP 编号",
+        "aspName": "ASP 名称",
+        "aspState": "状态",
+        "totalCapacity": "总容量",
+        "totalUsed": "已用容量",
+        "diskUnits": "磁盘单元",
+        "mirrored": "镜像",
+        "jobName": "作业名",
+        "jobUser": "作业用户",
+        "jobNumber": "作业号",
+        "currentTempStorage": "当前临时存储",
+        "peakTempStorage": "峰值临时存储"
+      }
+    },
+    "users": {
+      "loadFailed": "加载用户档案失败。",
+      "empty": "暂无用户",
+      "emptyFiltered": "没有匹配的用户",
+      "searchPlaceholder": "按用户 / 描述 / 用户类别 / 组筛选",
+      "columns": {
+        "authorizationName": "用户",
+        "status": "状态",
+        "userClass": "用户类别",
+        "textDescription": "描述",
+        "previousSignon": "上次登录",
+        "specialAuthorities": "特殊权限",
+        "groupProfile": "组简档",
+        "daysUntilPasswordExpires": "密码剩余天数"
+      }
+    },
+    "work": {
+      "subsystemsTitle": "子系统",
+      "queuesTitle": "作业队列",
+      "subsystemsLoadFailed": "加载子系统失败。",
+      "queuesLoadFailed": "加载作业队列失败。",
+      "subsystemsEmpty": "暂无子系统",
+      "queuesEmpty": "暂无作业队列",
+      "columns": {
+        "subsystemName": "子系统",
+        "subsystemLibrary": "库",
+        "subsystemStatus": "状态",
+        "activeJobs": "活动作业",
+        "maxActiveJobs": "最大活动作业",
+        "poolId": "池 ID",
+        "queueName": "队列",
+        "queueLibrary": "库",
+        "queueStatus": "状态",
+        "numberOfJobs": "作业数",
+        "queueSubsystem": "子系统"
+      }
     }
   }
 }

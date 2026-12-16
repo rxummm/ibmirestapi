@@ -87,7 +87,7 @@ function handleMenuSelect(index: string): void {
 }
 
 function goHome(): void {
-  router.push({ name: 'servers' })
+  router.push({ name: 'dashboard' })
 }
 
 /* ---------------- 顶栏操作 ---------------- */
@@ -425,12 +425,14 @@ onBeforeUnmount(() => {
         @scroll.passive="handleMainScroll"
       >
         <router-view v-slot="{ Component, route: currentRoute }">
-          <keep-alive :include="tagsStore.cachedViews" :max="20">
-            <component
-              :is="Component"
-              :key="currentRoute.path + '-' + (tagsStore.refreshKeys[currentRoute.path] || 0)"
-            />
-          </keep-alive>
+          <Transition name="page" mode="out-in">
+            <keep-alive :include="tagsStore.cachedViews" :max="20">
+              <component
+                :is="Component"
+                :key="currentRoute.path + '-' + (tagsStore.refreshKeys[currentRoute.path] || 0)"
+              />
+            </keep-alive>
+          </Transition>
         </router-view>
       </el-main>
 
@@ -889,5 +891,19 @@ onBeforeUnmount(() => {
 .slide-right-leave-to {
   opacity: 0;
   transform: translateX(100%);
+}
+
+/* ---------------- 页面切换：淡入 + 轻微上移（200ms ease-out） ---------------- */
+.page-enter-active,
+.page-leave-active {
+  transition:
+    opacity var(--app-transition-base),
+    transform var(--app-transition-base);
+}
+
+.page-enter-from,
+.page-leave-to {
+  opacity: 0;
+  transform: translateY(8px);
 }
 </style>

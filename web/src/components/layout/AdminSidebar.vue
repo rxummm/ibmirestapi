@@ -1,17 +1,23 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
 import {
+  Coin,
   Cpu,
   DataAnalysis,
+  DataLine,
   Document,
   DocumentChecked,
   Folder,
+  Grid,
   InfoFilled,
   Key,
+  List,
   Lock,
   MagicStick,
   Menu,
+  Message,
   Monitor,
+  Odometer,
   QuestionFilled,
   Search,
   Tickets,
@@ -90,6 +96,36 @@ function handleSelect(index: string): void {
           <el-menu-item index="/admin/tools/modules">
             <el-icon><Tickets /></el-icon>
             <template #title>{{ t('menu.moduleTest') }}</template>
+          </el-menu-item>
+        </el-sub-menu>
+        <el-sub-menu index="ops">
+          <template #title>
+            <el-icon><Odometer /></el-icon>
+            <span>{{ t('menu.opsGroup') }}</span>
+          </template>
+          <el-menu-item index="/admin/ops/jobs">
+            <el-icon><List /></el-icon>
+            <template #title>{{ t('menu.opsJobs') }}</template>
+          </el-menu-item>
+          <el-menu-item index="/admin/ops/messages">
+            <el-icon><Message /></el-icon>
+            <template #title>{{ t('menu.opsMessages') }}</template>
+          </el-menu-item>
+          <el-menu-item index="/admin/ops/performance">
+            <el-icon><DataLine /></el-icon>
+            <template #title>{{ t('menu.opsPerformance') }}</template>
+          </el-menu-item>
+          <el-menu-item index="/admin/ops/storage">
+            <el-icon><Coin /></el-icon>
+            <template #title>{{ t('menu.opsStorage') }}</template>
+          </el-menu-item>
+          <el-menu-item index="/admin/ops/users">
+            <el-icon><User /></el-icon>
+            <template #title>{{ t('menu.opsUsers') }}</template>
+          </el-menu-item>
+          <el-menu-item index="/admin/ops/work">
+            <el-icon><Grid /></el-icon>
+            <template #title>{{ t('menu.opsWork') }}</template>
           </el-menu-item>
         </el-sub-menu>
         <el-menu-item index="/admin/system">

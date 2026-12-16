@@ -203,6 +203,41 @@
   box-shadow: 0 0 10px var(--app-primary), 0 0 5px var(--app-primary);
 }
 
+/* ---- 按钮按下反馈：轻微缩放，时长跟随主题变量 ---- */
+.el-button {
+  transition:
+    color var(--app-transition-fast),
+    background-color var(--app-transition-fast),
+    border-color var(--app-transition-fast),
+    transform var(--app-transition-fast);
+}
+.el-button:active:not(.is-disabled) {
+  transform: scale(0.98);
+}
+
+/* ---- 表单校验失败抖动（composables/useFormFeedback） ---- */
+@keyframes app-shake {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  20% {
+    transform: translateX(-6px);
+  }
+  40% {
+    transform: translateX(6px);
+  }
+  60% {
+    transform: translateX(-4px);
+  }
+  80% {
+    transform: translateX(4px);
+  }
+}
+.app-shake {
+  animation: app-shake 300ms ease;
+}
+
 /* ---- 尊重系统「减少动态效果」设置 ---- */
 @media (prefers-reduced-motion: reduce) {
   *,

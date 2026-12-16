@@ -19,6 +19,7 @@ import RxSkeleton from '../../components/RxSkeleton.vue'
 import EmptyState from '../../components/EmptyState.vue'
 import ErrorState from '../../components/ErrorState.vue'
 import { isCanceled } from '../../utils/request'
+import { useFormFeedback } from '../../composables/useFormFeedback'
 
 defineOptions({ name: 'servers' })
 
@@ -151,6 +152,7 @@ const dialogVisible = ref<boolean>(false)
 const editing = ref<boolean>(false)
 const submitting = ref<boolean>(false)
 const formRef = ref<FormInstance>()
+const { shake } = useFormFeedback()
 const originalJdbcUrl = ref<string>('')
 
 const form = reactive({
@@ -234,7 +236,10 @@ function payloadOf(): Record<string, unknown> {
 
 async function handleSubmit(): Promise<void> {
   const valid = await formRef.value?.validate().catch(() => false)
-  if (!valid) return
+  if (!valid) {
+    shake(formRef.value?.$el)
+    return
+  }
 
   submitting.value = true
   try {

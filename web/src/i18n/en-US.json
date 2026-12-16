@@ -109,7 +109,14 @@
     "about": "About",
     "notFound": "Page not found",
     "forbidden": "Forbidden",
-    "serverError": "Server error"
+    "serverError": "Server error",
+    "opsGroup": "Monitoring",
+    "opsJobs": "Job monitor",
+    "opsMessages": "Messages",
+    "opsPerformance": "Performance",
+    "opsStorage": "Storage",
+    "opsUsers": "Users",
+    "opsWork": "Work management"
   },
   "tags": {
     "refresh": "Refresh",
@@ -218,7 +225,7 @@
     "usernamePlaceholder": "IBM i user whose password will be reset, e.g. USER01",
     "newPasswordPlaceholder": "Enter the new password",
     "confirmPasswordPlaceholder": "Enter the new password again",
-    "reasonPlaceholder": "Required, e.g. ticket-123"
+    "reasonPlaceholder": "Optional, e.g. ticket-123"
   },
   "clients": {
     "clientId": "Client ID",
@@ -478,7 +485,7 @@
       "menuAll": "All menus (*)",
       "cap": "Capability",
       "reason": "Reason / ticket",
-      "reasonPlaceholder": "Required, e.g. ticket-123",
+      "reasonPlaceholder": "Optional, e.g. ticket-123",
       "expiryAt": "Expires at (optional)",
       "expiryPlaceholder": "Leave empty to never expire"
     },
@@ -652,6 +659,26 @@
     "status2xx": "2xx success",
     "status4xx": "4xx client error",
     "status5xx": "5xx server error",
+    "serverOverview": "Server overview",
+    "connection": "Connection",
+    "up": "Available",
+    "down": "Unavailable",
+    "database": "Database",
+    "opsServers": "Available servers",
+    "opsJobs": "Active jobs",
+    "opsMessages": "Messages",
+    "opsAspUsage": "Avg ASP usage",
+    "opsJobsChart": "Active jobs by server",
+    "opsPoolChart": "Memory pool distribution",
+    "opsCpu": "CPU usage",
+    "opsCpuEmpty": "No CPU data",
+    "opsStatus": "Ops status",
+    "opsAvailable": "Available",
+    "opsUnavailable": "Unavailable",
+    "opsUnsupported": "Unsupported",
+    "opsUnknown": "Unknown",
+    "cpuUsage": "CPU",
+    "aspUsage": "ASP usage",
     "loadFailed": "Failed to load dashboard data."
   },
   "profile": {
@@ -774,6 +801,163 @@
       "titleKey": "Title key",
       "cached": "Cached",
       "icon": "Icon"
+    }
+  },
+  "ops": {
+    "server": {
+      "select": "Select a server",
+      "required": "Select a server first",
+      "loadFailed": "Failed to load servers."
+    },
+    "common": {
+      "actions": "Actions"
+    },
+    "jobs": {
+      "filterUser": "Job user",
+      "filterStatus": "Job status",
+      "loadFailed": "Failed to load jobs.",
+      "empty": "No jobs",
+      "emptyFiltered": "No matching jobs",
+      "detailTitle": "Job details",
+      "detailLoadFailed": "Failed to load job details.",
+      "columns": {
+        "jobNumber": "Job number",
+        "jobUser": "Job user",
+        "jobName": "Job name",
+        "jobType": "Job type",
+        "status": "Status",
+        "subsystem": "Subsystem",
+        "cpuTime": "CPU time",
+        "elapsedTime": "Elapsed time",
+        "currentUser": "Current user",
+        "functionType": "Function type",
+        "functionUsage": "Function usage",
+        "outputQueue": "Output queue",
+        "threadCount": "Threads",
+        "memoryPool": "Memory pool",
+        "entryTimestamp": "Entry time"
+      },
+      "actions": {
+        "detail": "Details",
+        "log": "Job log"
+      },
+      "log": {
+        "title": "Job log",
+        "loadFailed": "Failed to load the job log.",
+        "empty": "No log entries",
+        "columns": {
+          "sequence": "Sequence",
+          "messageId": "Message ID",
+          "messageType": "Message type",
+          "severity": "Severity",
+          "messageText": "Message",
+          "timestamp": "Time"
+        }
+      }
+    },
+    "messages": {
+      "queuesTitle": "Message queues",
+      "messagesTitle": "Messages",
+      "queuesLoadFailed": "Failed to load message queues.",
+      "messagesLoadFailed": "Failed to load messages.",
+      "queuesEmpty": "No message queues",
+      "messagesEmpty": "No messages",
+      "messagesEmptyFiltered": "No matching messages",
+      "filterQueue": "Filter by queue",
+      "filterSeverity": "Severity (at least)",
+      "viewMessages": "View messages",
+      "columns": {
+        "queue": "Queue",
+        "library": "Library",
+        "queueType": "Type",
+        "messageCount": "Messages",
+        "messageId": "Message ID",
+        "messageType": "Message type",
+        "severity": "Severity",
+        "messageText": "Message",
+        "fromUser": "From user",
+        "timestamp": "Time"
+      }
+    },
+    "performance": {
+      "loadFailed": "Failed to load performance data.",
+      "empty": "No performance data",
+      "cpuUtilization": "CPU utilization",
+      "systemName": "System name",
+      "osVersion": "OS version",
+      "configuredCpus": "CPUs",
+      "totalJobs": "Total jobs",
+      "activeJobs": "Active jobs",
+      "systemAspUsed": "System ASP used",
+      "memoryPoolsTitle": "Memory pools",
+      "columns": {
+        "poolId": "Pool ID",
+        "poolName": "Pool name",
+        "currentSize": "Current size",
+        "definedSize": "Defined size",
+        "reservedSize": "Reserved size",
+        "currentThreads": "Current threads",
+        "maxActiveThreads": "Max active threads"
+      }
+    },
+    "storage": {
+      "aspTitle": "ASP storage",
+      "tempTitle": "Temporary storage",
+      "aspLoadFailed": "Failed to load ASP information.",
+      "tempLoadFailed": "Failed to load temporary storage.",
+      "aspEmpty": "No ASP information",
+      "tempEmpty": "No temporary storage records",
+      "columns": {
+        "aspNumber": "ASP number",
+        "aspName": "ASP name",
+        "aspState": "State",
+        "totalCapacity": "Total capacity",
+        "totalUsed": "Used",
+        "diskUnits": "Disk units",
+        "mirrored": "Mirrored",
+        "jobName": "Job name",
+        "jobUser": "Job user",
+        "jobNumber": "Job number",
+        "currentTempStorage": "Current temp storage",
+        "peakTempStorage": "Peak temp storage"
+      }
+    },
+    "users": {
+      "loadFailed": "Failed to load user profiles.",
+      "empty": "No users",
+      "emptyFiltered": "No matching users",
+      "searchPlaceholder": "Filter by user / description / class / group",
+      "columns": {
+        "authorizationName": "User",
+        "status": "Status",
+        "userClass": "User class",
+        "textDescription": "Description",
+        "previousSignon": "Previous sign-on",
+        "specialAuthorities": "Special authorities",
+        "groupProfile": "Group profile",
+        "daysUntilPasswordExpires": "Days until password expires"
+      }
+    },
+    "work": {
+      "subsystemsTitle": "Subsystems",
+      "queuesTitle": "Job queues",
+      "subsystemsLoadFailed": "Failed to load subsystems.",
+      "queuesLoadFailed": "Failed to load job queues.",
+      "subsystemsEmpty": "No subsystems",
+      "queuesEmpty": "No job queues",
+      "columns": {
+        "subsystemName": "Subsystem",
+        "subsystemLibrary": "Library",
+        "subsystemStatus": "Status",
+        "activeJobs": "Active jobs",
+        "maxActiveJobs": "Max active jobs",
+        "poolId": "Pool ID",
+        "queueName": "Queue",
+        "queueLibrary": "Library",
+        "queueStatus": "Status",
+        "numberOfJobs": "Jobs",
+        "queueSubsystem": "Subsystem"
+      }
     }
   }
 }

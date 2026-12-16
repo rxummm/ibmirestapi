@@ -8,6 +8,7 @@ import { issueToken } from '../../api/tokens'
 import type { ApiRow } from '../../types/api'
 import { decodeJwtPayload } from '../../utils/jwt'
 import { formatDateTime, formatEpochSeconds } from '../../utils/format'
+import { useFormFeedback } from '../../composables/useFormFeedback'
 
 defineOptions({ name: 'token-tool' })
 
@@ -18,6 +19,7 @@ const clientsLoading = ref<boolean>(false)
 const clientsError = ref<string>('')
 
 const formRef = ref<FormInstance>()
+const { shake } = useFormFeedback()
 const issuing = ref<boolean>(false)
 const issueError = ref<string>('')
 /** 签发结果里只保留展示所需的元数据（不保存完整 token）。 */
@@ -99,7 +101,10 @@ const claimRows = computed(() => {
 async function handleIssue(): Promise<void> {
   if (!formRef.value) return
   const valid = await formRef.value.validate().catch(() => false)
-  if (!valid) return
+  if (!valid) {
+    shake(formRef.value.$el)
+    return
+  }
 
   issuing.value = true
   issueError.value = ''

@@ -15,6 +15,8 @@ interface Props {
   disabled?: boolean
   placeholder?: string
   emptyText?: string
+  /** 控件宽度，默认 220px；表单里可传 100%。 */
+  width?: string
 }
 
 const props = withDefaults(defineProps<Props>(), {
@@ -24,6 +26,7 @@ const props = withDefaults(defineProps<Props>(), {
   disabled: false,
   placeholder: '',
   emptyText: '',
+  width: '220px',
 })
 
 const emit = defineEmits<{
@@ -55,7 +58,7 @@ defineExpose({ focus })
     :placeholder="resolvedPlaceholder"
     :no-data-text="resolvedEmptyText"
     filterable
-    style="width: 100%"
+    :style="{ width: props.width }"
     @update:model-value="emit('update:modelValue', $event)"
   >
     <el-option

@@ -39,19 +39,19 @@ const routes: RouteRecordRaw[] = [
     component: () => import('../layouts/AdminLayout.vue'),
     meta: { requiresAuth: true },
     children: [
-      { path: '', redirect: { name: 'servers' } },
+      { path: '', redirect: { name: 'dashboard' } },
       {
         path: 'dashboard',
         name: 'dashboard',
         component: () => import('../views/admin/DashboardView.vue'),
-        meta: { titleKey: 'menu.dashboard', icon: 'DataAnalysis', cached: true },
+        // 固定标签（不可关闭），作为默认首页
+        meta: { titleKey: 'menu.dashboard', icon: 'DataAnalysis', affix: true, cached: true },
       },
       {
         path: 'servers',
         name: 'servers',
         component: () => import('../views/admin/ServersView.vue'),
-        // 固定标签（不可关闭），并进入 keep-alive 缓存
-        meta: { titleKey: 'menu.servers', icon: 'Monitor', affix: true, cached: true },
+        meta: { titleKey: 'menu.servers', icon: 'Monitor', cached: true },
       },
       {
         path: 'clients',
@@ -82,6 +82,42 @@ const routes: RouteRecordRaw[] = [
         name: 'tools-modules',
         component: () => import('../views/admin/tools/ModuleTestView.vue'),
         meta: { titleKey: 'menu.moduleTest', icon: 'Tickets', cached: true },
+      },
+      {
+        path: 'ops/jobs',
+        name: 'ops-jobs',
+        component: () => import('../views/admin/ops/JobsView.vue'),
+        meta: { titleKey: 'menu.opsJobs', icon: 'List', cached: true },
+      },
+      {
+        path: 'ops/messages',
+        name: 'ops-messages',
+        component: () => import('../views/admin/ops/MessagesView.vue'),
+        meta: { titleKey: 'menu.opsMessages', icon: 'Message', cached: true },
+      },
+      {
+        path: 'ops/performance',
+        name: 'ops-performance',
+        component: () => import('../views/admin/ops/PerformanceView.vue'),
+        meta: { titleKey: 'menu.opsPerformance', icon: 'DataLine', cached: true },
+      },
+      {
+        path: 'ops/storage',
+        name: 'ops-storage',
+        component: () => import('../views/admin/ops/StorageView.vue'),
+        meta: { titleKey: 'menu.opsStorage', icon: 'Coin', cached: true },
+      },
+      {
+        path: 'ops/users',
+        name: 'ops-users',
+        component: () => import('../views/admin/ops/UsersView.vue'),
+        meta: { titleKey: 'menu.opsUsers', icon: 'User', cached: true },
+      },
+      {
+        path: 'ops/work',
+        name: 'ops-work',
+        component: () => import('../views/admin/ops/WorkManagementView.vue'),
+        meta: { titleKey: 'menu.opsWork', icon: 'Grid', cached: true },
       },
       {
         path: 'system',
@@ -196,7 +232,7 @@ router.beforeEach((to) => {
     if (redirect.startsWith('/') && !redirect.startsWith('/login')) {
       return { path: redirect }
     }
-    return { name: 'servers' }
+    return { name: 'dashboard' }
   }
 
   return true

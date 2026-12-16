@@ -8,6 +8,7 @@ import { useAuthStore } from '../stores/auth'
 import { fetchAuthServers } from '../api/auth'
 import { setLocale } from '../i18n'
 import ServerSelect from '../components/ServerSelect.vue'
+import { useFormFeedback } from '../composables/useFormFeedback'
 
 interface ServerOption {
   serverId: string
@@ -24,6 +25,7 @@ const submitting = ref<boolean>(false)
 const servers = ref<ServerOption[]>([])
 const serversLoading = ref<boolean>(false)
 const serversError = ref<string>('')
+const { shake } = useFormFeedback()
 
 const form = reactive({
   serverId: '',
@@ -58,7 +60,7 @@ function redirectTarget() {
   if (typeof redirect === 'string' && redirect.startsWith('/')) {
     return redirect
   }
-  return { name: 'servers' }
+  return { name: 'dashboard' }
 }
 
 function toggleLocale() {
@@ -88,7 +90,10 @@ async function loadServers() {
 async function handleSubmit() {
   if (!formRef.value) return
   const valid = await formRef.value.validate().catch(() => false)
-  if (!valid) return
+  if (!valid) {
+    shake(formRef.value.$el)
+    return
+  }
 
   submitting.value = true
   try {
@@ -164,6 +169,7 @@ onMounted(async () => {
             :options="servers"
             :loading="serversLoading"
             :placeholder="t('login.serverPlaceholder')"
+            width="100%"
           />
         </el-form-item>
 
@@ -178,7 +184,6 @@ onMounted(async () => {
             v-model="form.username"
             :placeholder="t('login.usernamePlaceholder')"
             autocomplete="username"
-            autofocus
             :disabled="submitting"
           />
         </el-form-item>

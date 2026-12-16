@@ -22,6 +22,7 @@ import RxSkeleton from '../../components/RxSkeleton.vue'
 import EmptyState from '../../components/EmptyState.vue'
 import ErrorState from '../../components/ErrorState.vue'
 import { useFormDraft } from '../../composables/useFormDraft'
+import { useFormFeedback } from '../../composables/useFormFeedback'
 
 defineOptions({ name: 'clients' })
 
@@ -111,6 +112,7 @@ const dialogVisible = ref<boolean>(false)
 const editing = ref<boolean>(false)
 const submitting = ref<boolean>(false)
 const formRef = ref<FormInstance>()
+const { shake } = useFormFeedback()
 
 const form = reactive({
   clientId: '',
@@ -230,7 +232,10 @@ function clearSecret(): void {
 async function handleSubmit(): Promise<void> {
   if (submitting.value) return
   const valid = await formRef.value?.validate().catch(() => false)
-  if (!valid) return
+  if (!valid) {
+    shake(formRef.value?.$el)
+    return
+  }
 
   const scopes = form.scopes.map((scope) => String(scope).trim()).filter(Boolean)
   const servers = form.servers.map((server) => String(server).trim()).filter(Boolean)

@@ -88,13 +88,24 @@ tags:
 
 | 项目 | 固定标签 | 可缓存页面（建议） |
 |---|---|---|
-| web | `/admin/servers` | servers、clients、token-tool、system、audit、access |
-| ibmiops | `/servers` | metadata、query、modules/*、logs、password |
+| web | `/admin/dashboard` | dashboard、servers、clients、token-tool、system、audit、access |
+| ibmiops（已下线） | `/servers` | metadata、query、modules/*、logs、password |
 | portal | `/`（首页） | data、query、orders、customers、password |
 
 登录页、403、404 不生成标签。
 
-## 8. 验收
+## 8. 默认页与固定标签的修改位置（web）
+
+| 目的 | 文件 |
+|---|---|
+| 固定标签（不可关闭） | `web/src/stores/tags.ts` 的 `AFFIX_VIEWS` |
+| 默认路由 / `meta.affix` | `web/src/router/index.ts`（`/admin` 的 redirect、dashboard 的 meta、守卫里的默认跳转） |
+| 点击首页/品牌按钮的去向 | `web/src/layouts/AdminLayout.vue` 的 `goHome()` |
+| 登录后的默认页 | `web/src/views/LoginView.vue` 的 `redirectTarget()` |
+
+修改时四处要一起改，否则会出现“默认页与固定标签不一致”或“登录后跳到别的页面”。
+
+## 9. 验收
 
 - [ ] 内容区标题块消失，操作按钮仍可用。
 - [ ] 访问页面生成标签，关闭/关闭其他/关闭全部/刷新可用。

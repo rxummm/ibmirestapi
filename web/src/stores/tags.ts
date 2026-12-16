@@ -28,7 +28,7 @@ interface TagsState {
  * titleKey 指向 i18n 文案，切换语言时标签标题会跟着重新渲染。
  */
 const AFFIX_VIEWS: VisitedView[] = [
-  { path: '/admin/servers', titleKey: 'menu.servers', icon: 'Monitor', affix: true },
+  { path: '/admin/dashboard', titleKey: 'menu.dashboard', icon: 'DataAnalysis', affix: true },
 ]
 
 function loadVisited(): VisitedView[] {

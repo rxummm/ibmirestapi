@@ -14,6 +14,7 @@ import IconPicker from '../../components/IconPicker.vue'
 import { MENU_ZONES, menuZoneCode } from '../../utils/menuZone'
 import { responseErrorMessage } from '../../utils/error'
 import { useFormDraft } from '../../composables/useFormDraft'
+import { useFormFeedback } from '../../composables/useFormFeedback'
 import RxSkeleton from '../../components/RxSkeleton.vue'
 
 defineOptions({ name: 'menus' })
@@ -174,6 +175,7 @@ const editing = ref<boolean>(false)
 const submitting = ref<boolean>(false)
 const submitError = ref<string>('')
 const formRef = ref<FormInstance>()
+const { shake } = useFormFeedback()
 
 const form = reactive({
   menuKey: '',
@@ -269,7 +271,10 @@ function openEdit(row: AccessMenuNode): void {
 async function handleSubmit(): Promise<void> {
   if (submitting.value) return
   const valid = await formRef.value?.validate().catch(() => false)
-  if (!valid) return
+  if (!valid) {
+    shake(formRef.value?.$el)
+    return
+  }
 
   submitting.value = true
   try {

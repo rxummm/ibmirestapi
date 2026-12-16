@@ -184,7 +184,7 @@ app:
     US400CND:
       description: IBM i server US400CND (mock)
       default-library: ORDERLIB
-      capabilities: [core, orders, calendar]
+      capabilities: [core, orders, calendar, ops]
       allowed-tables: [ORDERLIB.ORDERS]
       mock: true
       jdbc-url: "jdbc:h2:mem:US400CND;MODE=DB2;DB_CLOSE_DELAY=-1;DATABASE_TO_UPPER=TRUE"
@@ -203,7 +203,7 @@ app:
     US400HKD:
       description: IBM i server US400HKD (mock)
       default-library: CUSTLIB
-      capabilities: [core, customers]
+      capabilities: [core, customers, ops]
       allowed-tables: [CUSTLIB.CUSTOMERS]
       mock: true
       jdbc-url: "jdbc:h2:mem:US400HKD;MODE=DB2;DB_CLOSE_DELAY=-1;DATABASE_TO_UPPER=TRUE"
@@ -214,7 +214,7 @@ app:
     US400CN:
       description: IBM i server US400CN (mock)
       default-library: CNLIB
-      capabilities: [core]
+      capabilities: [core, ops]
       allowed-tables: [CNLIB.TEST_DATA]
       mock: true
       jdbc-url: "jdbc:h2:mem:US400CN;MODE=DB2;DB_CLOSE_DELAY=-1;DATABASE_TO_UPPER=TRUE"
@@ -225,7 +225,7 @@ app:
     US400HK:
       description: IBM i server US400HK (mock)
       default-library: HKLIB
-      capabilities: [core]
+      capabilities: [core, ops]
       allowed-tables: [HKLIB.TEST_DATA]
       mock: true
       jdbc-url: "jdbc:h2:mem:US400HK;MODE=DB2;DB_CLOSE_DELAY=-1;DATABASE_TO_UPPER=TRUE"

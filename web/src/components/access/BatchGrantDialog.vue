@@ -5,6 +5,7 @@ import type { FormInstance } from 'element-plus'
 import type { AccessMenuNode, BatchAccessGrantPayload } from '../../api/access'
 import { CAPS, SUBJECT_TYPES, setExpiry, useAccessLabels } from '../../composables/useAccessLabels'
 import { menuTitle } from '../../utils/accessMenu'
+import { useFormFeedback } from '../../composables/useFormFeedback'
 
 /**
  * 批量授权对话框：多主体 + 多菜单，提交时只抛 payload。
@@ -32,6 +33,7 @@ const { t, te } = useI18n()
 const { subjectTypeLabel, capLabel } = useAccessLabels()
 
 const formRef = ref<FormInstance>()
+const { shake } = useFormFeedback()
 
 const form = reactive({
   subjectType: 'USER',
@@ -81,7 +83,10 @@ watch(visible, (open) => {
 
 async function handleSubmit(): Promise<void> {
   const valid = await formRef.value?.validate().catch(() => false)
-  if (!valid) return
+  if (!valid) {
+    shake(formRef.value?.$el)
+    return
+  }
 
   const subjectIds = form.subjectIds.map((id) => String(id).trim()).filter(Boolean)
   const menuKeys = form.menuKeys.map((key) => String(key).trim()).filter(Boolean)

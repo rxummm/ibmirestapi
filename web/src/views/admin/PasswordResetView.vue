@@ -5,11 +5,13 @@ import { ElMessage, type FormInstance } from 'element-plus'
 import { useAuthStore } from '../../stores/auth'
 import { resetPassword } from '../../api/servers'
 import ServerSelect from '../../components/ServerSelect.vue'
+import { useFormFeedback } from '../../composables/useFormFeedback'
 
 const { t } = useI18n()
 const auth = useAuthStore()
 
 const formRef = ref<FormInstance>()
+const { shake } = useFormFeedback()
 const submitting = ref<boolean>(false)
 
 // 管理 token 覆盖所有已注册服务器，这里只展示 token 允许的服务器。
@@ -41,13 +43,15 @@ const rules = computed(() => ({
       },
     },
   ],
-  reason: [{ required: true, message: t('validation.reasonRequired'), trigger: 'blur' }],
 }))
 
 async function handleSubmit(): Promise<void> {
   if (!formRef.value) return
   const valid = await formRef.value.validate().catch(() => false)
-  if (!valid) return
+  if (!valid) {
+    shake(formRef.value.$el)
+    return
+  }
 
   submitting.value = true
   try {
