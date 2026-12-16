@@ -39,7 +39,7 @@ public class RateLimitFilter extends OncePerRequestFilter {
         if (client != null) {
             MDC.put("client", client);
         }
-        int limit = properties.getRequestsPerMinute();
+        int limit = properties.effectiveRequestsPerMinute();
         if (client != null && limit > 0 && !allow(client, limit, System.currentTimeMillis())) {
             response.setStatus(429);
             response.setContentType(MediaType.APPLICATION_JSON_VALUE);

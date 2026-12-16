@@ -4,6 +4,8 @@ import com.example.ibmirestapi.config.AdminProperties;
 import com.example.ibmirestapi.config.ServerProperties;
 import com.example.ibmirestapi.exception.ApiException;
 import com.example.ibmirestapi.exception.ErrorCode;
+import com.example.ibmirestapi.ibmi.IbmConnectionFactory;
+import com.example.ibmirestapi.ibmi.Jt400Call;
 import com.ibm.as400.access.AS400;
 import com.ibm.as400.access.AS400Message;
 import com.ibm.as400.access.AS400Text;
@@ -37,12 +39,13 @@ public class Jt400IbmAuthenticator implements IbmAuthenticator {
 
     private final ServerProperties serverProperties;
     private final AdminProperties adminProperties;
+    private final IbmConnectionFactory ibmConnectionFactory;
 
     @Override
     public void authenticate(String serverId, String user, char[] password) {
         AS400 system = connect(serverId, user, password);
         try {
-            checkAuthentication(system);
+            checkAuthentication(system, serverId);
         } finally {
             system.disconnectAllServices();
         }
@@ -52,8 +55,8 @@ public class Jt400IbmAuthenticator implements IbmAuthenticator {
     public void changePassword(String serverId, String user, char[] currentPassword, char[] newPassword) {
         AS400 system = connect(serverId, user, currentPassword);
         try {
-            checkAuthentication(system);
-            callChangePassword(system, user, new String(currentPassword), new String(newPassword));
+            checkAuthentication(system, serverId);
+            callChangePassword(system, serverId, user, new String(currentPassword), new String(newPassword));
         } catch (ApiException e) {
             throw e;
         } catch (Exception e) {
@@ -65,27 +68,34 @@ public class Jt400IbmAuthenticator implements IbmAuthenticator {
 
     @Override
     public void resetPassword(String serverId, String user, char[] newPassword) {
-        ServerProperties.ServerDef server = requireServer(serverId);
+        requireServer(serverId);
         AdminProperties.ResetAccount account = adminProperties.getResetAccounts().get(serverId);
         if (account == null || account.getUsername() == null || account.getUsername().isBlank()) {
             throw new ApiException(ErrorCode.RESET_NOT_ALLOWED,
                     "No reset account configured for server " + serverId);
         }
 
-        AS400 system = new AS400(server.getHost(), account.getUsername(), account.getPassword());
+        AS400 system = ibmConnectionFactory.openAs(serverId, account.getUsername(), account.getPassword());
         try {
-            if (!system.authenticate()) {
+            if (!authenticate(system, serverId)) {
                 throw new ApiException(ErrorCode.RESET_NOT_ALLOWED, "Reset account could not sign on");
             }
 
-            User target = new User(system, user.toUpperCase());
-            if (target.hasSpecialAuthority(User.SPECIAL_AUTHORITY_SECURITY_ADMINISTRATOR)
-                    && !adminProperties.isAllowPrivilegedTargetReset()) {
+            User target = Jt400Call.call("user.load", serverId, () -> {
+                try {
+                    return new User(system, user.toUpperCase());
+                } catch (Exception e) {
+                    throw new IllegalStateException(e.getMessage(), e);
+                }
+            });
+            boolean privileged = Jt400Call.call("user.specialAuthority", serverId,
+                    () -> target.hasSpecialAuthority(User.SPECIAL_AUTHORITY_SECURITY_ADMINISTRATOR));
+            if (privileged && !adminProperties.isPrivilegedTargetResetAllowed()) {
                 throw new ApiException(ErrorCode.RESET_NOT_ALLOWED,
                         "Target profile has *SECADM; privileged reset is disabled");
             }
 
-            callChangePassword(system, user, NO_PASSWORD, new String(newPassword));
+            callChangePassword(system, serverId, user, NO_PASSWORD, new String(newPassword));
         } catch (ApiException e) {
             throw e;
         } catch (Exception e) {
@@ -95,9 +105,9 @@ public class Jt400IbmAuthenticator implements IbmAuthenticator {
         }
     }
 
-    private void checkAuthentication(AS400 system) {
+    private void checkAuthentication(AS400 system, String serverId) {
         try {
-            if (!system.authenticate()) {
+            if (!authenticate(system, serverId)) {
                 throw new ApiException(ErrorCode.INVALID_CREDENTIALS, "用户名或密码不正确");
             }
         } catch (ApiException e) {
@@ -107,12 +117,18 @@ public class Jt400IbmAuthenticator implements IbmAuthenticator {
         }
     }
 
+    private boolean authenticate(AS400 system, String serverId) {
+        return Jt400Call.call("authenticate", serverId, () -> {
+            try {
+                return system.authenticate();
+            } catch (Exception e) {
+                throw new IllegalStateException(e.getMessage(), e);
+            }
+        });
+    }
+
     private AS400 connect(String serverId, String user, char[] password) {
-        ServerProperties.ServerDef server = requireServer(serverId);
-        if (server.getHost() == null || server.getHost().isBlank()) {
-            throw new ApiException(ErrorCode.INVALID_REQUEST, "Server " + serverId + " has no host configured");
-        }
-        return new AS400(server.getHost(), user, new String(password));
+        return ibmConnectionFactory.openAs(serverId, user, password);
     }
 
     private ServerProperties.ServerDef requireServer(String serverId) {
@@ -123,8 +139,8 @@ public class Jt400IbmAuthenticator implements IbmAuthenticator {
         return server;
     }
 
-    private void callChangePassword(AS400 system, String user, String currentPassword, String newPassword)
-            throws Exception {
+    private void callChangePassword(AS400 system, String serverId, String user,
+                                    String currentPassword, String newPassword) {
         int ccsid = system.getCcsid();
         byte[] userBytes = new AS400Text(10, ccsid).toBytes(user.toUpperCase());
         byte[] currentBytes = passwordBytes(currentPassword, ccsid);
@@ -144,7 +160,14 @@ public class Jt400IbmAuthenticator implements IbmAuthenticator {
         };
 
         ProgramCall call = new ProgramCall(system, QSYCHGPW, parameters);
-        if (!call.run()) {
+        boolean success = Jt400Call.call("QSYCHGPW", serverId, () -> {
+            try {
+                return call.run();
+            } catch (Exception e) {
+                throw new IllegalStateException(e.getMessage(), e);
+            }
+        });
+        if (!success) {
             throw mapMessages(call.getMessageList());
         }
     }

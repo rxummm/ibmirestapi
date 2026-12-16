@@ -240,7 +240,7 @@ public class AccessRequestService {
      * until the configured cooldown has elapsed.
      */
     private void requireCooldownElapsed(String user, String menu) {
-        int cooldownDays = accessProperties.getRejectCooldownDays();
+        int cooldownDays = accessProperties.effectiveRejectCooldownDays();
         if (cooldownDays <= 0) {
             return;
         }

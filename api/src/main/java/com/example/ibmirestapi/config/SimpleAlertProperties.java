@@ -1,6 +1,10 @@
 package com.example.ibmirestapi.config;
 
+import com.example.ibmirestapi.control.SettingService;
 import lombok.Data;
+import lombok.EqualsAndHashCode;
+import lombok.ToString;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.stereotype.Component;
 
@@ -26,4 +30,33 @@ public class SimpleAlertProperties {
     private Duration checkInterval = Duration.ofSeconds(60);
     /** Suppress repeated alerts of the same kind for this long. */
     private int dedupMinutes = 10;
+
+    @ToString.Exclude
+    @EqualsAndHashCode.Exclude
+    private SettingService settingService;
+
+    @Autowired
+    public void setSettingService(SettingService settingService) {
+        this.settingService = settingService;
+    }
+
+    public int effectiveWindowMinutes() {
+        return settingService == null ? windowMinutes
+                : settingService.getInt(SettingService.ALERT_WINDOW_MINUTES, windowMinutes);
+    }
+
+    public double effectiveErrorRateThreshold() {
+        return settingService == null ? errorRateThreshold
+                : settingService.getDouble(SettingService.ALERT_ERROR_RATE_THRESHOLD, errorRateThreshold);
+    }
+
+    public int effectiveMinRequests() {
+        return settingService == null ? minRequests
+                : settingService.getInt(SettingService.ALERT_MIN_REQUESTS, minRequests);
+    }
+
+    public int effectiveDedupMinutes() {
+        return settingService == null ? dedupMinutes
+                : settingService.getInt(SettingService.ALERT_DEDUP_MINUTES, dedupMinutes);
+    }
 }

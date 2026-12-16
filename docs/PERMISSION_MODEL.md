@@ -53,6 +53,14 @@ base = max(EVERYONE 授权, 所有 GROUP 授权)
 - ACL 未配置时：所有菜单视为可用；但**写权限（orders.edit/delete/import/export、calendar.sync/event）仍要求 `write-groups` 组**，避免兜底绕过写限制。
 - 管理台接口继续使用 `ibmi.admin` scope（管理员域）。
 
+### 4.1 jt400 命令/程序白名单
+
+- 维护位置：控制库 `COMMAND_WHITELIST` / `PROGRAM_WHITELIST`（V6 迁移），只使用 `ENABLED = 'Y'` 的行。
+- 回退：控制库为空或不可用时使用 `app.commands.allowed` / `app.programs.allowed`；两者都为空则全部拒绝。
+- 管理接口：`GET/POST/DELETE /api/v1/admin/jt400/commands` 与 `/programs`，仅 `ibmi.admin`；写操作审计操作者、旧值/新值、备注。
+- 缓存：30 秒，管理端新增/删除后立即失效。
+- 执行：内部服务 `Jt400CommandService` / `Jt400ProgramService` 仍必须先过白名单，执行后断开会话；没有对外执行接口。
+
 ## 5. 前端
 
 - 菜单：按 `level` 渲染（2 可用、1 需授权、0 隐藏）。
@@ -66,7 +74,37 @@ base = max(EVERYONE 授权, 所有 GROUP 授权)
 3. 前端用 `v-permission`。
 4. 通过管理台给 USER/GROUP 授权，或让用户申请。
 
-## 7. 区域、审批范围与冷却期
+## 7. 身份层次：登录用户 vs 服务账号
+
+| 场景 | 使用的 IBM i 身份 |
+|---|---|
+| 登录验证 | **用户自己的 AS400 账号密码**（一次性 `AS400.authenticate`） |
+| 之后的业务查询/更新（JDBC 连接池） | **服务器注册表里配置的服务账号**，不是登录用户 |
+| 本人改密 | 用户本人 + 当前密码（一次性连接） |
+| 管理员重置密码 | 配置的 `*SECADM` 账号 |
+| 用户组解析 | 服务器配置账号（jt400） |
+| AI / MCP 调用 | client 凭据换来的 token，与 IBM i 用户无关 |
+
+**后果**：所有用户共享同一个 IBM i 服务账号，IBM i 自身的对象权限无法区分用户；用户级控制完全依赖应用权限（`ACCESS_GRANT` / `permissions`）。
+
+**凭证写在哪里**：
+- 开发/默认：`api/src/main/resources/application.yml`
+  ```yaml
+  app:
+    servers:
+      US400CND:
+        username: ${US400CND_DB_USER:sa}
+        password: ${US400CND_DB_PASS:}
+  ```
+- 生产：通过环境变量或密钥管理注入（推荐），也可写在外部配置文件。
+- 控制库 `IBMI_SERVER`：**目前没有 USERNAME/PASSWORD 列**（已知缺口）。当控制库成为服务器注册表的权威来源时，需要在其中保存账号，或保存“密钥引用”（如 `PASSWORD_REF` 指向环境变量/密钥名）。
+
+**密码必须明文吗**：
+- JDBC 连接需要**可还原的密码**，因此不能像 client secret 那样用 BCrypt 哈希；
+- 保护方式是**不落盘/不提交**：环境变量、密钥管理、文件权限最小化；
+- 可比较的凭据（client secret、用户密码校验）才使用哈希。
+
+## 8. 区域、审批范围与冷却期
 
 - **ZONE 二分**（`MENU.ZONE`）：
   - `PUBLIC`：公共菜单，始终 `level=2`（帮助、关于等）；

@@ -165,6 +165,13 @@ public class ServerPoolManager {
         config.setUsername(def.getUsername());
         config.setPassword(def.getPassword());
         config.setMaximumPoolSize(def.getPoolSize());
+        // Pool tuning is applied to mock and real servers alike.
+        config.setConnectionTimeout(def.getConnectionTimeoutMs());
+        config.setIdleTimeout(def.getIdleTimeoutMs());
+        config.setMaxLifetime(def.getMaxLifetimeMs());
+        if (def.getLeakDetectionThresholdMs() > 0) {
+            config.setLeakDetectionThreshold(def.getLeakDetectionThresholdMs());
+        }
 
         if (!def.isMock()) {
             // Do not fail application startup when the IBM i host is unreachable
@@ -172,7 +179,6 @@ public class ServerPoolManager {
             config.setDriverClassName("com.ibm.as400.access.AS400JDBCDriver");
             config.setMinimumIdle(0);
             config.setInitializationFailTimeout(-1);
-            config.setConnectionTimeout(10_000);
         }
 
         HikariDataSource pool = new HikariDataSource(config);

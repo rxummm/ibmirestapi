@@ -73,11 +73,19 @@ public class ControlRepository {
             if (poolSize instanceof Number) {
                 def.setPoolSize(((Number) poolSize).intValue());
             }
-            // Per-server table mappings are deployment configuration that the
-            // control registry does not store; keep the yml values.
+            // Per-server table mappings, SSL and pool tuning are deployment
+            // configuration that the control registry does not store; keep the
+            // yml values.
             ServerProperties.ServerDef old = previous.get(serverId);
-            if (old != null && old.getTables() != null) {
-                def.setTables(new LinkedHashMap<>(old.getTables()));
+            if (old != null) {
+                if (old.getTables() != null) {
+                    def.setTables(new LinkedHashMap<>(old.getTables()));
+                }
+                def.setSecure(old.isSecure());
+                def.setConnectionTimeoutMs(old.getConnectionTimeoutMs());
+                def.setIdleTimeoutMs(old.getIdleTimeoutMs());
+                def.setMaxLifetimeMs(old.getMaxLifetimeMs());
+                def.setLeakDetectionThresholdMs(old.getLeakDetectionThresholdMs());
             }
             servers.put(serverId, def);
         }

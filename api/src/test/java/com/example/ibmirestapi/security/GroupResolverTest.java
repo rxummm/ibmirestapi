@@ -2,6 +2,7 @@ package com.example.ibmirestapi.security;
 
 import com.example.ibmirestapi.config.AuthProperties;
 import com.example.ibmirestapi.config.ServerProperties;
+import com.example.ibmirestapi.ibmi.IbmConnectionFactory;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -40,7 +41,7 @@ class GroupResolverTest {
         server.setMock(true);
         servers.getServers().put("MOCK1", server);
 
-        GroupResolver resolver = new Jt400GroupResolver(servers, auth);
+        GroupResolver resolver = new Jt400GroupResolver(servers, auth, new IbmConnectionFactory(servers));
 
         assertThat(resolver.groupsOf("MOCK1", "USER1")).containsExactly("GRPUSER");
     }
@@ -56,7 +57,7 @@ class GroupResolverTest {
         server.setHost(null);
         servers.getServers().put("REMOTE1", server);
 
-        GroupResolver resolver = new Jt400GroupResolver(servers, auth);
+        GroupResolver resolver = new Jt400GroupResolver(servers, auth, new IbmConnectionFactory(servers));
 
         assertThat(resolver.groupsOf("REMOTE1", "USER1")).containsExactly("GRPUSER");
         assertThat(resolver.groupsOf("REMOTE1", "NOBODY")).isEmpty();
@@ -67,7 +68,7 @@ class GroupResolverTest {
         AuthProperties auth = new AuthProperties();
         ServerProperties servers = new ServerProperties();
 
-        GroupResolver resolver = new Jt400GroupResolver(servers, auth);
+        GroupResolver resolver = new Jt400GroupResolver(servers, auth, new IbmConnectionFactory(servers));
 
         assertThat(resolver.groupsOf("UNKNOWN", "USER1")).isEmpty();
     }

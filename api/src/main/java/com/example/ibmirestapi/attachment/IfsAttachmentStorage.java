@@ -5,6 +5,8 @@ import com.example.ibmirestapi.config.ServerContext;
 import com.example.ibmirestapi.config.ServerProperties;
 import com.example.ibmirestapi.exception.ApiException;
 import com.example.ibmirestapi.exception.ErrorCode;
+import com.example.ibmirestapi.ibmi.IbmConnectionFactory;
+import com.example.ibmirestapi.ibmi.Jt400Call;
 import com.ibm.as400.access.AS400;
 import com.ibm.as400.access.AS400SecurityException;
 import com.ibm.as400.access.IFSFile;
@@ -33,25 +35,33 @@ public class IfsAttachmentStorage implements AttachmentStorage {
 
     private final AttachmentProperties properties;
     private final ServerProperties serverProperties;
+    private final IbmConnectionFactory ibmConnectionFactory;
 
     @Override
     public String store(String filename, String contentType, byte[] data) {
-        AS400 system = connect();
+        String serverId = resolveServerId();
+        AS400 system = ibmConnectionFactory.open(serverId);
         try {
-            String dir = directory();
-            IFSFile directory = new IFSFile(system, dir);
-            if (!directory.exists() && !directory.mkdirs()) {
-                throw new ApiException(ErrorCode.IBM_I_ERROR, "Unable to create IFS directory " + dir);
-            }
-            String name = UUID.randomUUID() + "-" + safeName(filename);
-            IFSFile file = new IFSFile(system, dir, name);
-            try (IFSFileOutputStream out = new IFSFileOutputStream(file)) {
-                out.write(data, 0, data.length);
-                out.flush();
-            }
-            return dir + "/" + name;
-        } catch (IOException | AS400SecurityException e) {
-            throw new ApiException(ErrorCode.IBM_I_ERROR, "Unable to store attachment on IFS", e);
+            return Jt400Call.call("ifs.store", serverId, () -> {
+                try {
+                    String dir = directory();
+                    IFSFile directory = new IFSFile(system, dir);
+                    if (!directory.exists() && !directory.mkdirs()) {
+                        throw new ApiException(ErrorCode.IBM_I_ERROR,
+                                "Unable to create IFS directory " + dir);
+                    }
+                    String name = UUID.randomUUID() + "-" + safeName(filename);
+                    IFSFile file = new IFSFile(system, dir, name);
+                    try (IFSFileOutputStream out = new IFSFileOutputStream(file)) {
+                        out.write(data, 0, data.length);
+                        out.flush();
+                    }
+                    return dir + "/" + name;
+                } catch (IOException | AS400SecurityException e) {
+                    throw new ApiException(ErrorCode.IBM_I_ERROR,
+                            "Unable to store attachment on IFS", e);
+                }
+            });
         } finally {
             system.disconnectAllServices();
         }
@@ -59,17 +69,24 @@ public class IfsAttachmentStorage implements AttachmentStorage {
 
     @Override
     public byte[] load(String path) {
-        AS400 system = connect();
-        try (IFSFileInputStream in = new IFSFileInputStream(file(system, path))) {
-            ByteArrayOutputStream out = new ByteArrayOutputStream();
-            byte[] buffer = new byte[BUFFER_SIZE];
-            int read;
-            while ((read = in.read(buffer)) != -1) {
-                out.write(buffer, 0, read);
-            }
-            return out.toByteArray();
-        } catch (IOException | AS400SecurityException e) {
-            throw new ApiException(ErrorCode.IBM_I_ERROR, "Unable to read attachment from IFS", e);
+        String serverId = resolveServerId();
+        AS400 system = ibmConnectionFactory.open(serverId);
+        try {
+            IFSFile file = file(system, path);
+            return Jt400Call.call("ifs.load", serverId, () -> {
+                try (IFSFileInputStream in = new IFSFileInputStream(file)) {
+                    ByteArrayOutputStream out = new ByteArrayOutputStream();
+                    byte[] buffer = new byte[BUFFER_SIZE];
+                    int read;
+                    while ((read = in.read(buffer)) != -1) {
+                        out.write(buffer, 0, read);
+                    }
+                    return out.toByteArray();
+                } catch (IOException | AS400SecurityException e) {
+                    throw new ApiException(ErrorCode.IBM_I_ERROR,
+                            "Unable to read attachment from IFS", e);
+                }
+            });
         } finally {
             system.disconnectAllServices();
         }
@@ -77,14 +94,22 @@ public class IfsAttachmentStorage implements AttachmentStorage {
 
     @Override
     public void delete(String path) {
-        AS400 system = connect();
+        String serverId = resolveServerId();
+        AS400 system = ibmConnectionFactory.open(serverId);
         try {
             IFSFile file = file(system, path);
-            if (file.exists() && !file.delete()) {
-                throw new ApiException(ErrorCode.IBM_I_ERROR, "Unable to delete IFS file " + path);
-            }
-        } catch (IOException e) {
-            throw new ApiException(ErrorCode.IBM_I_ERROR, "Unable to delete attachment from IFS", e);
+            Jt400Call.call("ifs.delete", serverId, () -> {
+                try {
+                    if (file.exists() && !file.delete()) {
+                        throw new ApiException(ErrorCode.IBM_I_ERROR,
+                                "Unable to delete IFS file " + path);
+                    }
+                    return null;
+                } catch (IOException e) {
+                    throw new ApiException(ErrorCode.IBM_I_ERROR,
+                            "Unable to delete attachment from IFS", e);
+                }
+            });
         } finally {
             system.disconnectAllServices();
         }
@@ -99,7 +124,7 @@ public class IfsAttachmentStorage implements AttachmentStorage {
         return new IFSFile(system, path);
     }
 
-    private AS400 connect() {
+    private String resolveServerId() {
         String serverId = StringUtils.hasText(properties.getIfsServer())
                 ? properties.getIfsServer().trim().toUpperCase() : ServerContext.get();
         ServerProperties.ServerDef server = serverId == null
@@ -108,10 +133,7 @@ public class IfsAttachmentStorage implements AttachmentStorage {
             throw new ApiException(ErrorCode.SERVER_NOT_FOUND,
                     "No IBM i server with a host is available for IFS storage");
         }
-        if (StringUtils.hasText(server.getUsername())) {
-            return new AS400(server.getHost(), server.getUsername(), server.getPassword());
-        }
-        return new AS400(server.getHost());
+        return serverId;
     }
 
     private String directory() {

@@ -102,7 +102,7 @@ public class GenericQueryService {
      */
     private void logSlowQuery(String table, long startNanos) {
         long durationMs = (System.nanoTime() - startNanos) / 1_000_000;
-        long thresholdMs = queryProperties.getSlowThresholdMs();
+        long thresholdMs = queryProperties.effectiveSlowThresholdMs();
         if (thresholdMs > 0 && durationMs > thresholdMs) {
             log.warn("SLOW QUERY table={} durationMs={} thresholdMs={}",
                     table, durationMs, thresholdMs);

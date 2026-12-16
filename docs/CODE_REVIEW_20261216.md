@@ -58,3 +58,36 @@
 | CR-05 | 📄 已说明 | mock reload 会重置内存数据，属开发环境行为 |
 
 修复后验证：`mvn -B clean test` → **161 passed**；`mvn -B checkstyle:check` → **0 violations**。
+
+## 7. 第二轮复审（同日，新增改动）
+
+**范围**：`APP_SETTING` 运行时设置、jt400 加固（SSL / 密码缓存 / Hikari 参数 / 调用日志 / 控制库白名单）、`IbmConnectionFactory`、前端 TypeScript strict 完成、门户公共路由。
+
+**验证**：
+- `ibmirestapi/api`：`mvn -B clean test` → **206 passed**；`checkstyle:check` → **0 violations**。
+- 三个前端：最近一轮 agent 的 typecheck / i18n / test / build / lint 全部通过。
+- `portal-backend`：35 个测试通过；MCP：19+ 个测试通过。
+
+**确认良好**：
+- `SettingService`：类型化解析、非法值回退并告警、30 秒缓存与主动失效、控制库不可用返回空快照；`0` 值（如审计保留 0 天）不被当作空。
+- `CommandWhitelist`：空列表默认拒绝；参数前缀按 token 边界匹配；控制库优先、配置回退。
+- `IbmConnectionFactory`：统一 `SecureAS400`（SSL）与 `setUsePasswordCache(false)`，凭证只来自注册表。
+- 控制库迁移 V1–V7 与索引、权限纪元、按服务器权限、运行时设置均有测试覆盖。
+
+**发现的问题**：
+
+| ID | 级别 | 位置 | 问题 | 建议 |
+|---|---|---|---|---|
+| CR2-01 | 低 | `ibmi/CommandWhitelist` | 同一个类既做 `@ConfigurationProperties` 绑定又做执行判定；无参数规则（如 `DLYJOB`）会放行任意参数 | 拆分配置与判定；执行服务拒绝换行/控制字符，并明确参数必须来自服务端常量，不得拼接用户输入 |
+| CR2-02 | 低 | `control/SettingService` | 控制库不可用时会缓存空快照 30 秒，库恢复后最多 30 秒仍使用默认值 | 可接受；在文档注明，或在加载失败时缩短 TTL |
+| CR2-03 | 低 | `ibmi/IbmConnectionFactory` | 返回未连接的 `AS400`，调用方必须自行 `disconnectAllServices()`（`AS400` 不是 `AutoCloseable`） | 在 Javadoc 写明，或提供 `withConnection(serverId, fn)` 模板方法统一释放 |
+| CR2-04 | 信息 | `attachment/IfsAttachmentStorage` | 真实 IFS 目录与权限未在 IBM i 验证 | 列入上线验证清单 |
+| CR2-05 | 信息 | web / portal 公共组件 | 两个前端重复实现（既定决策） | 保持“改动时两边同步”的约定 |
+
+**结论**：新增改动没有高危问题；两条低风险项可在后续小轮次处理。
+
+**修复（同日）**：
+- CR2-01 ✅ `CommandWhitelist` 拒绝含 NUL/CR/LF 的命令，`Jt400CommandService` 在执行前再做一次单行校验。
+- CR2-02 ✅ 控制库不可用时的空快照缓存 TTL 降为 5 秒。
+- CR2-03 ✅ `IbmConnectionFactory` 新增 `withConnection(serverId, action)` 模板方法，统一断开 jt400 服务。
+- 验证：`mvn -B clean test` → **206 passed**；`mvn -B checkstyle:check` → **0 violations**。

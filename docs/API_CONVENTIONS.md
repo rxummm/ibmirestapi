@@ -53,3 +53,22 @@
 - 前缀 `/api/v1`。
 - 路径中的服务器：`/api/v1/servers/{serverId}/...`。
 - 标识符（库名、表名、菜单 key 等）一律白名单或存在性校验，值参数全部参数绑定。
+
+## 6. 运行时设置（APP_SETTING）
+
+平台策略（限流、冷却、告警阈值、慢查询阈值、审计保留等）可在运行时通过控制库覆盖，`application.yml` 保留为默认值和兜底。
+
+- 存储：控制库 `APP_SETTING`；`SETTING_KEY` 为主键，`VALUE_TYPE` 为 `int` / `long` / `double` / `boolean` / `duration` / `string`。
+- 生效：`SettingService` 缓存 30 秒；管理端写入/删除后立即失效。多节点部署时其他节点最多延迟 30 秒。
+- 回退：控制库不可用、键不存在或值无法解析时使用 yml/Properties 值；解析失败只记 WARN，不影响请求。
+- 边界：`0` 是有效值，例如 `audit.retention-days=0` 表示不清理、`rate-limit.requests-per-minute=0` 表示关闭限流。
+
+管理接口（仅 `SCOPE_ibmi.admin`）：
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET | `/api/v1/admin/settings` | 全部设置：`key`、`value`、`type`、`description`、`updatedBy`、`updatedAt` |
+| PUT | `/api/v1/admin/settings/{key}` | body `{ "value": "..." }`；按类型校验后 upsert，并审计旧值/新值 |
+| DELETE | `/api/v1/admin/settings/{key}` | 删除覆盖行，回到默认；未知 key 返回 404 `RESOURCE_NOT_FOUND` |
+
+错误：类型不匹配、缺少 value 或超长返回 400 `INVALID_REQUEST`；非管理员返回 403 `FORBIDDEN`。写入审计事件为 `APP_SETTING_UPDATE` / `APP_SETTING_DELETE`，详情包含 `admin`、`key`、`old`、`new`。

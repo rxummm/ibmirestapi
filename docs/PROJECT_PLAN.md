@@ -3,7 +3,7 @@
 > 状态：初稿（方向约定）
 > 更新日期：2026-12-13
 > 适用范围：访问 IBM i (AS/400) 并对外提供 REST API 的项目
-> 相关文档：`API_CONVENTIONS.md`、`ERROR_CODES.md`、`ADD_MENU_GUIDE.md`、`TABLE_WHITELIST.md`、`FRONTEND_TYPESCRIPT_MIGRATION.md`、`DEPLOYMENT.md`、`DEVOPS.md`、`MCP.md`、`GITHUB.md`、`PERMISSION_MODEL.md`、`ADMIN_CONSOLE.md`、`USER_PORTAL.md`、`DESIGN_SYSTEM.md`、`WEB_UI_REFERENCE.md`、`TAGS_VIEW_SPEC.md`、`PAGINATION.md`、`IOPSDESK_GAP.md`、`PRODUCTION_CHECKLIST.md`、`CODE_REVIEW_20261216.md`；历史文档见 `archive/`。
+> 相关文档：`API_CONVENTIONS.md`、`ERROR_CODES.md`、`ADD_MENU_GUIDE.md`、`TABLE_WHITELIST.md`、`FRONTEND_TYPESCRIPT_MIGRATION.md`、`GO_LIVE_GUIDE.md`（上线部署）、`CONTROL_DB_REFERENCE.md`（控制库表与示例数据）、`DEPLOYMENT.md`、`DEVOPS.md`、`MCP.md`、`GITHUB.md`、`PERMISSION_MODEL.md`、`ADMIN_CONSOLE.md`、`USER_PORTAL.md`、`DESIGN_SYSTEM.md`、`WEB_UI_REFERENCE.md`、`TAGS_VIEW_SPEC.md`、`PAGINATION.md`、`IOPSDESK_GAP.md`、`PRODUCTION_CHECKLIST.md`、`CODE_REVIEW_20261216.md`；历史文档见 `archive/`。
 
 ---
 
@@ -626,22 +626,20 @@ ibmiops 前端 ──> ibmiops 后端 ──┐
 - 移动/平板适配（暂缓）。
 - **管理台菜单动态化**：现状是 5174 的侧边栏与路由都是静态代码，`MENU` / `ACCESS_GRANT` 只驱动门户（5175）。建议后续采用**混合模式**：路由保持静态注册，侧边栏显示/排序/隐藏由后端菜单配置驱动，关键页面（登录、权限管理、服务器）保留静态兜底，避免配置错误锁死入口。完全动态化还需要管理台权限来源与安全兜底设计。**当前保持现状。**
 
-### 当前批次（进行中）
+### 已完成批次
 
-- API：固定 JWT 密钥、控制库事务、权限即时失效、限流/幂等/ETag、用户偏好、TOTP MFA、索引、结构化日志
+- API：固定 JWT 密钥、控制库事务、权限即时失效、限流/幂等/ETag、用户偏好、TOTP MFA、索引、结构化日志、运行时设置（`APP_SETTING`）、jt400 加固（SSL / 密码缓存 / 连接池参数 / 调用日志 / 命令白名单）
 - web：ESLint/Prettier、偏好持久化、MFA 界面、错误边界、表单草稿
 - portal：ESLint/Prettier、偏好持久化、错误边界、表单草稿、附件预览
-- MCP：resources/prompts、工具注解、输出截断、注入防护
+- MCP：resources/prompts、工具注解、输出截断、注入防护、工具级审计
+- Java Checkstyle、双 token + kid 轮换、控制库 DDL 版本化迁移、通知 SSE、告警规则
 
-### 之后的批次（可做，待当前批次完成）
+### 仍未完成
 
-- MCP 工具级调用审计（记录 tool name 到审计）
-- Java Checkstyle
-- 双 token（access + refresh）与 `kid` 轮换
-- 控制库 DDL 版本化迁移（Flyway 式）
-- 通知 SSE
-- 告警规则
-- MCP 交互式 OAuth
+- MCP 交互式 OAuth（远程多用户 MCP 时再做）
+- MCP npm 发布（需要 npm 账号与包名）
+- 真实 IBM i 验证（jt400、QSYCHGPW、PASE、currentSchema）
+- 移动/平板适配（暂缓）
 
 ### 硬编码与数据治理（已完成，mock 账号除外）
 
@@ -682,7 +680,7 @@ ibmiops 前端 ──> ibmiops 后端 ──┐
 - 分层：`config` / `capability` / `security` / `control` / `audit` / `module` / `service` / `web`。
 - 三个数据源：
   1. `ServerRoutingDataSource`（@Primary）：每台 IBM i 一个连接池，按 `{serverId}` 路由；
-  2. `controlDataSource`：菜单、授权、申请、client、服务器注册表、通知、纪元、幂等、偏好、MFA；
+  2. `controlDataSource`：菜单、授权、申请、client、服务器注册表、通知、纪元、幂等、偏好、MFA、运行时设置；
   3. `auditDataSource`：审计日志。
 - 没有 interface/impl 成对拆分；只在多实现处抽接口：`IbmAuthenticator`、`GroupResolver`、`AttachmentStorage`。
 - 控制面 = `JdbcTemplate`；业务面 = MyBatis-Plus（订单已试点 XML）；审计面 = `JdbcTemplate`。
@@ -706,6 +704,15 @@ ibmiops 前端 ──> ibmiops 后端 ──┐
 | 4 | `MENU` 全局 | 服务器菜单不同只能靠 capability 过滤 | 一般够用 |
 | 5 | 控制库单库 | 单点 | 集中管理 + 备份 |
 | 6 | 控制面 SQL 较多 | 易散落 | 复杂 SQL 逐批迁入 XML |
+
+### 运行时设置（APP_SETTING）
+
+- 表：`APP_SETTING`（V7 迁移），列为 `SETTING_KEY`（主键）、`SETTING_VALUE`、`VALUE_TYPE`、`DESCRIPTION`、`UPDATED_BY`、`UPDATED_AT`。
+- 种子值与 `application.yml` 默认一致；控制库中的行覆盖 yml，删除行即回到 yml/Properties 默认值。
+- `SettingService` 缓存全部行 30 秒，`invalidate()` 立即失效；控制库不可用、键不存在或值解析失败时回退调用方传入的默认值（解析失败记 WARN）。
+- 类型化读取：`getInt` / `getLong` / `getBoolean` / `getDouble` / `getString` / `getDuration`（ISO-8601 或 `500ms`、`30s`、`5m`、`2h`、`1d`）。
+- 接入点：限流（`rate-limit.requests-per-minute`）、申请冷却（`access.reject-cooldown-days`）、简化告警窗口/阈值/最小请求数/去重（`monitoring.simple-alerts.*`）、慢查询（`query.slow-threshold-ms`）、jt400 慢调用（`jt400.slow-threshold-ms`）、审计保留（`audit.retention-days`，0 仍表示不清理）、高权限目标重置（`admin.allow-privileged-target-reset`）。
+- 管理接口：`GET/PUT/DELETE /api/v1/admin/settings[/{key}]`，仅 `ibmi.admin`；写入校验 `VALUE_TYPE` 并审计旧值/新值，未知 key 的 DELETE 返回 404 `RESOURCE_NOT_FOUND`。
 
 ### Mapper 与 XML 结论
 
@@ -747,6 +754,36 @@ app:
 - 所有服务器库名相同：只配全局默认即可，per-server 只是覆盖。
 
 **命名约定**：逻辑名用小写中划线（`orders`、`order-history`），实体 `@TableName` 用大写逻辑名（`ORDERS`），映射值为 `LIB.TABLE`。
+
+### jt400 连接管理
+
+- 已统一：`ibmi/IbmConnectionFactory` 提供
+  - `open(serverId)`：使用服务器注册表中的服务账号；
+  - `openAs(serverId, user, password)`：用户本人或 `*SECADM` 重置账号的一次性连接。
+  IFS 附件、用户组解析、密码验证/重置都改用它，凭证来自注册表/环境变量，不硬编码。
+- 本轮优化（全部完成）：
+
+| 项 | 状态 | 实现 |
+|---|---|---|
+| 远程连接 SSL | ✅ 完成 | `app.servers.<id>.secure=true`：JDBC URL 自动追加 `secure=true`（已有 `secure=` 时不重复），jt400 连接改用 `SecureAS400`（jt400 21 的 `AS400` 没有 `setSecure`）。 |
+| 密码缓存 | ✅ 完成 | 每个新建的 AS400/SecureAS400 都调用 `setUsePasswordCache(false)`，密码不再留在 JVM 静态缓存。 |
+| Hikari 参数 | ✅ 完成 | 按服务器可配：`connection-timeout-ms`（10000）、`idle-timeout-ms`（600000）、`max-lifetime-ms`（1800000）、`leak-detection-threshold-ms`（0 = 关闭）；mock 与真实服务器都生效。 |
+| jt400 调用可观测性 | ✅ 完成 | `ibmi/Jt400Call` 记录耗时；超过 `app.jt400.slow-threshold-ms`（默认 1000）输出 `SLOW JT400 operation=... server=... durationMs=...`；失败只记操作名、耗时和异常类型，不含密码或参数。已用于认证、组解析、IFS 附件。 |
+| 命令/程序白名单 | ✅ 完成（执行接口未暴露） | 控制库表 `COMMAND_WHITELIST` / `PROGRAM_WHITELIST`（V6 迁移）优先，空表或不可用时回退 `app.commands.allowed` / `app.programs.allowed`；结果缓存 30 秒，管理端变更后立即失效。管理接口 `/api/v1/admin/jt400/{commands,programs}` 仅 `ibmi.admin`，写操作全部审计。`Jt400CommandService` / `Jt400ProgramService` 先过白名单（否则 `FORBIDDEN`），执行后 `disconnectAllServices()`，审计只记命令名/程序名；没有对外执行接口。 |
+
+- SSL 前置条件（远程三台启用时）：
+  - IBM i 侧：在 DCM 中导入或签发应用证书，并把对应 CA 证书分发给客户端；
+  - 客户端：把 IBM i 证书或其 CA 导入 JVM truststore（或让 `javax.net.ssl.trustStore` 指向专用 truststore）；
+  - JDBC URL 的 `secure=true` 与 jt400 的 `SecureAS400` 由同一个 `app.servers.<id>.secure` 开关控制。
+
+- 命令/程序白名单（执行接口未暴露）：
+  - 控制库表：`COMMAND_WHITELIST` / `PROGRAM_WHITELIST`（V6），只使用 `ENABLED = 'Y'` 的行；
+  - 回退：控制库为空或不可用时使用 `app.commands.allowed` / `app.programs.allowed`；
+  - 缓存：30 秒，管理端新增/删除后主动失效；
+  - 管理：`GET/POST/DELETE /api/v1/admin/jt400/commands` 与 `/programs`，仅 `ibmi.admin`；
+  - 执行：`Jt400CommandService` / `Jt400ProgramService`，仅供内部调用，没有 Controller。
+
+
 
 ### 建议顺序
 

@@ -71,6 +71,19 @@ app:
     # 查询耗时超过该值（毫秒）时记录 SLOW QUERY 警告；0 表示禁用。
     slow-threshold-ms: ${SLOW_QUERY_THRESHOLD_MS:1000}
 
+  jt400:
+    # jt400 调用耗时超过该值（毫秒）时记录 SLOW JT400 警告；0 表示禁用。
+    slow-threshold-ms: ${JT400_SLOW_THRESHOLD_MS:1000}
+
+  # CL 命令白名单（默认空 = 全部拒绝）。可写命令名或“命令名 + 参数前缀”：
+  #   allowed: [DLYJOB, "WRKACTJOB OUTPUT(*PRINT)"]
+  commands:
+    allowed: []
+
+  # 程序调用白名单（默认空 = 全部拒绝），例如 /QSYS.LIB/MYLIB.LIB/MYPGM.PGM。
+  programs:
+    allowed: []
+
   attachments:
     # 订单附件存储：db（Db2 BLOB，默认）| ifs（IBM i IFS）| local（本地目录，开发/测试）。
     storage: ${ATTACHMENT_STORAGE:db}
@@ -178,6 +191,14 @@ app:
       username: sa
       password: ""
       pool-size: 3
+      # 远程 IBM i 可启用 SSL：JDBC URL 自动追加 secure=true，jt400 使用 SecureAS400。
+      # 需要 IBM i 侧 DCM 证书，以及客户端 JVM truststore 信任该证书。
+      # secure: false
+      # Hikari 参数（毫秒，下列为默认值）：
+      # connection-timeout-ms: 10000
+      # idle-timeout-ms: 600000
+      # max-lifetime-ms: 1800000
+      # leak-detection-threshold-ms: 0   # 0 = 关闭泄漏检测
 
     US400HKD:
       description: IBM i server US400HKD (mock)

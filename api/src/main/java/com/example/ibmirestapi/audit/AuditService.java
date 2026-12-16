@@ -216,7 +216,7 @@ public class AuditService {
             return action.get();
         } finally {
             long durationMs = (System.nanoTime() - startNanos) / 1_000_000;
-            long thresholdMs = queryProperties.getSlowThresholdMs();
+            long thresholdMs = queryProperties.effectiveSlowThresholdMs();
             if (thresholdMs > 0 && durationMs > thresholdMs) {
                 log.warn("SLOW QUERY table={} durationMs={} thresholdMs={}",
                         TABLE, durationMs, thresholdMs);
@@ -230,7 +230,7 @@ public class AuditService {
      */
     @Scheduled(cron = "${app.audit.cleanup-cron:0 30 2 * * *}")
     public int cleanupExpired() {
-        int retentionDays = auditProperties.getRetentionDays();
+        int retentionDays = auditProperties.effectiveRetentionDays();
         if (!auditProperties.isEnabled() || retentionDays <= 0) {
             return 0;
         }

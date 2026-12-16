@@ -50,22 +50,25 @@ public class SimpleAlertService {
             return;
         }
         try {
+            int windowMinutes = properties.effectiveWindowMinutes();
+            double threshold = properties.effectiveErrorRateThreshold();
+            int minRequests = properties.effectiveMinRequests();
+            int dedupMinutes = properties.effectiveDedupMinutes();
             Timestamp since = Timestamp.from(
-                    Instant.now().minus(properties.getWindowMinutes(), ChronoUnit.MINUTES));
+                    Instant.now().minus(windowMinutes, ChronoUnit.MINUTES));
             long requests = count(
                     "SELECT COUNT(*) FROM AUDIT_LOG WHERE EVENT_TIME >= ? AND STATUS IS NOT NULL", since);
             long errors = count(
                     "SELECT COUNT(*) FROM AUDIT_LOG WHERE EVENT_TIME >= ? AND STATUS >= 500", since);
 
-            if (!SimpleAlertEvaluator.shouldAlert(requests, errors,
-                    properties.getMinRequests(), properties.getErrorRateThreshold())) {
+            if (!SimpleAlertEvaluator.shouldAlert(requests, errors, minRequests, threshold)) {
                 return;
             }
-            if (recentlyAlerted()) {
+            if (recentlyAlerted(dedupMinutes)) {
                 log.debug("Suppressing duplicate '{}' alert", ALERT_TITLE);
                 return;
             }
-            notifyAdmins(requests, errors);
+            notifyAdmins(requests, errors, windowMinutes, threshold);
         } catch (DataAccessException e) {
             log.warn("Simple alert check failed: {}", e.getMostSpecificCause().getMessage());
         }
@@ -76,15 +79,15 @@ public class SimpleAlertService {
         return value == null ? 0 : value;
     }
 
-    private boolean recentlyAlerted() {
+    private boolean recentlyAlerted(int dedupMinutes) {
         Timestamp last = controlJdbcTemplate.queryForObject(
                 "SELECT MAX(CREATED_AT) FROM NOTIFICATION WHERE TITLE = ?",
                 Timestamp.class, ALERT_TITLE);
         return last != null && last.toInstant().isAfter(
-                Instant.now().minus(properties.getDedupMinutes(), ChronoUnit.MINUTES));
+                Instant.now().minus(dedupMinutes, ChronoUnit.MINUTES));
     }
 
-    private void notifyAdmins(long requests, long errors) {
+    private void notifyAdmins(long requests, long errors, int windowMinutes, double threshold) {
         List<String> admins = controlJdbcTemplate.queryForList(
                 "SELECT DISTINCT SUBJECT_ID FROM ACCESS_GRANT"
                         + " WHERE SUBJECT_TYPE = 'USER' AND CAP = 'USE'"
@@ -98,8 +101,8 @@ public class SimpleAlertService {
         double rate = SimpleAlertEvaluator.errorRate(requests, errors);
         String content = String.format(Locale.ROOT,
                 "最近 %d 分钟：请求 %d 次，5xx %d 次，错误率 %.2f%%（阈值 %.2f%%)。请查看审计日志。",
-                properties.getWindowMinutes(), requests, errors,
-                rate * 100, properties.getErrorRateThreshold() * 100);
+                windowMinutes, requests, errors,
+                rate * 100, threshold * 100);
         for (String admin : admins) {
             notificationService.notifyUser(admin, ALERT_TITLE, content, ALERT_LINK);
         }

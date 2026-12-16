@@ -2,6 +2,8 @@ package com.example.ibmirestapi.security;
 
 import com.example.ibmirestapi.config.AuthProperties;
 import com.example.ibmirestapi.config.ServerProperties;
+import com.example.ibmirestapi.ibmi.IbmConnectionFactory;
+import com.example.ibmirestapi.ibmi.Jt400Call;
 import com.ibm.as400.access.AS400;
 import com.ibm.as400.access.User;
 import lombok.RequiredArgsConstructor;
@@ -28,6 +30,7 @@ public class Jt400GroupResolver implements GroupResolver {
 
     private final ServerProperties serverProperties;
     private final AuthProperties authProperties;
+    private final IbmConnectionFactory ibmConnectionFactory;
 
     @Override
     public List<String> groupsOf(String serverId, String user) {
@@ -40,23 +43,25 @@ public class Jt400GroupResolver implements GroupResolver {
             return configuredGroups(normalized);
         }
 
-        AS400 system = connect(server);
+        AS400 system = connect(serverId);
         try {
-            User profile = new User(system, normalized);
-            List<String> groups = new ArrayList<>();
-            addGroup(groups, profile.getGroupProfileName());
-            try {
-                String[] supplemental = profile.getSupplementalGroups();
-                if (supplemental != null) {
-                    for (String group : supplemental) {
-                        addGroup(groups, group);
+            return Jt400Call.callChecked("user.groups", serverId, () -> {
+                User profile = new User(system, normalized);
+                List<String> groups = new ArrayList<>();
+                addGroup(groups, profile.getGroupProfileName());
+                try {
+                    String[] supplemental = profile.getSupplementalGroups();
+                    if (supplemental != null) {
+                        for (String group : supplemental) {
+                            addGroup(groups, group);
+                        }
                     }
+                } catch (Exception e) {
+                    log.warn("Supplemental group lookup failed for user {} on {}: {}",
+                            normalized, serverId, e.getMessage());
                 }
-            } catch (Exception e) {
-                log.warn("Supplemental group lookup failed for user {} on {}: {}",
-                        normalized, serverId, e.getMessage());
-            }
-            return groups;
+                return groups;
+            });
         } catch (Exception e) {
             log.warn("IBM i group lookup failed for user {} on {}; using configured groups: {}",
                     normalized, serverId, e.getMessage());
@@ -66,11 +71,8 @@ public class Jt400GroupResolver implements GroupResolver {
         }
     }
 
-    private AS400 connect(ServerProperties.ServerDef server) {
-        if (StringUtils.hasText(server.getUsername())) {
-            return new AS400(server.getHost(), server.getUsername(), server.getPassword());
-        }
-        return new AS400(server.getHost());
+    private AS400 connect(String serverId) {
+        return ibmConnectionFactory.open(serverId);
     }
 
     private void addGroup(List<String> groups, String group) {

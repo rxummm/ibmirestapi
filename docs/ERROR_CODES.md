@@ -9,6 +9,7 @@
 | `INVALID_CLIENT` | 401 | 未知 client，或 client secret 错误 |
 | `INVALID_SCOPE` | 403 | 申请了该 client 未被允许的 scope |
 | `FORBIDDEN` | 403 | 方法级权限不足（`@PreAuthorize`） |
+| `RESOURCE_NOT_FOUND` | 404 | 管理资源配置项不存在（如 jt400 白名单条目） |
 | `SERVER_NOT_FOUND` | 404 | 服务器不存在、未注册或未配置连接 |
 | `SERVER_FORBIDDEN` | 403 | 当前 client/用户无权访问该服务器（ACL） |
 | `MODULE_NOT_ENABLED_ON_SERVER` | 404 | 目标服务器未声明该能力（如 US400HKD 没有 orders） |

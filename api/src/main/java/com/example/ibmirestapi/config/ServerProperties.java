@@ -8,6 +8,7 @@ import org.springframework.stereotype.Component;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 @Data
@@ -39,11 +40,35 @@ public class ServerProperties {
         private String password;
         private int poolSize = 3;
 
+        /**
+         * Enables SSL for this server. The JDBC URL gets {@code secure=true}
+         * (unless it already contains a {@code secure=} setting) and jt400
+         * connections are created as {@code SecureAS400}. The IBM i side needs
+         * a certificate (DCM) and the client JVM a truststore that trusts it.
+         */
+        private boolean secure;
+
+        /** Hikari connection timeout in milliseconds. */
+        private long connectionTimeoutMs = 10_000;
+
+        /** Hikari idle timeout in milliseconds. */
+        private long idleTimeoutMs = 600_000;
+
+        /** Hikari maximum connection lifetime in milliseconds. */
+        private long maxLifetimeMs = 1_800_000;
+
+        /** Hikari leak detection threshold in milliseconds; 0 disables it. */
+        private long leakDetectionThresholdMs;
+
         public String resolveJdbcUrl() {
-            if (jdbcUrl != null && !jdbcUrl.isBlank()) {
-                return jdbcUrl;
+            String url = jdbcUrl;
+            if (url == null || url.isBlank()) {
+                url = "jdbc:as400://" + host + ";prompt=false;translate binary=true";
             }
-            return "jdbc:as400://" + host + ";prompt=false;translate binary=true";
+            if (secure && !url.toLowerCase(Locale.ROOT).contains("secure=")) {
+                url = url + ";secure=true";
+            }
+            return url;
         }
     }
 }
